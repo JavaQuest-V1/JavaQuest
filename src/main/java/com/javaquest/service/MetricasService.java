@@ -18,17 +18,30 @@ import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-// gerencia sessao unica de estudo (pausa 300s), streak oficial em SP e dashboard do jogador (RF-22, 23 e 24)
+/**
+ * Serviço responsável pela gestão da sessão única de estudo (com pausa automática após 300 segundos
+ * de inatividade), registro idempotente de intervalos de tempo ativo, cálculo oficial de ofensiva
+ * em {@code America/Sao_Paulo} e consolidação do dashboard do jogador (RF-22, RF-23 e RF-24).
+ */
 @Service
 public class MetricasService {
 
-    // RF-24: cliente pausa automaticamente o cronometro dps de 5 minutos (300s) sem interacao
+    /**
+     * Limite de inatividade em segundos (5 minutos) após o qual o cronômetro no cliente pausa automaticamente (RF-24).
+     */
     public static final int LIMITE_INATIVIDADE_SESSAO_SEGUNDOS = 300;
 
     private final RepositorioMetricasEstudoSupabase repositorioMetricasEstudo;
     private final RepositorioPerfilEProgressoSupabase repositorioPerfilEProgresso;
     private final RepositorioCatalogoBancoSupabase repositorioCatalogoBanco;
 
+    /**
+     * Inicializa o serviço de métricas e sessões de estudo.
+     *
+     * @param repositorioMetricasEstudo repositório de sessões, eventos de tempo e views de métricas
+     * @param repositorioPerfilEProgresso repositório de perfil, progresso e runs abertas
+     * @param repositorioCatalogoBanco repositório de aparência 2D padrão do herói
+     */
     public MetricasService(
             RepositorioMetricasEstudoSupabase repositorioMetricasEstudo,
             RepositorioPerfilEProgressoSupabase repositorioPerfilEProgresso,
@@ -38,7 +51,13 @@ public class MetricasService {
         this.repositorioCatalogoBanco = Objects.requireNonNull(repositorioCatalogoBanco);
     }
 
-    // abre ou devolve a msm sessao de estudo ativa (evita duplicar se abrir varias abas)
+    /**
+     * Abre uma sessão única de estudo para o jogador ou recupera a sessão já ativa,
+     * evitando duplicidade quando múltiplas abas são abertas.
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @return identificador da sessão ativa e limite de inatividade em segundos
+     */
     public ResultadoAberturaSessaoEstudo abrirOuRecuperarSessaoEstudo(UsuarioAutenticadoJwt usuarioAutenticado) {
         Objects.requireNonNull(usuarioAutenticado, "O usuario autenticado eh obrigatorio.");
         UUID identificadorSessaoAtiva = repositorioMetricasEstudo
@@ -48,7 +67,13 @@ public class MetricasService {
                 LIMITE_INATIVIDADE_SESSAO_SEGUNDOS);
     }
 
-    // grava intervalo de tempo ativo idempotente por sequence_number (inclui derrotas, abandonos e replays)
+    /**
+     * Valida e grava um intervalo de tempo ativo de estudo de forma idempotente por número de sequência,
+     * contabilizando também tempo gasto em derrotas, abandonos e replays.
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param dadosEventoTempo dados do intervalo cronometrado pelo cliente
+     */
     public void registrarIntervaloTempoEstudo(
             UsuarioAutenticadoJwt usuarioAutenticado,
             DadosEventoTempoEstudo dadosEventoTempo) {
@@ -66,11 +91,24 @@ public class MetricasService {
                 dadosEventoTempo.segundosAtivosNoIntervalo());
     }
 
+    /**
+     * Encerra a sessão de estudo informada sem intervalo adicional pendente.
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param identificadorSessaoEstudo UUID da sessão de estudo a encerrar
+     */
     @Transactional
     public void encerrarSessaoEstudo(UsuarioAutenticadoJwt usuarioAutenticado, UUID identificadorSessaoEstudo) {
         encerrarSessaoEstudo(usuarioAutenticado, identificadorSessaoEstudo, null);
     }
 
+    /**
+     * Grava opcionalmente o intervalo final pendente e encerra a sessão de estudo na mesma transação.
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param identificadorSessaoEstudo UUID da sessão de estudo a encerrar
+     * @param intervaloFinal intervalo final opcional a ser persistido antes do encerramento
+     */
     @Transactional
     public void encerrarSessaoEstudo(UsuarioAutenticadoJwt usuarioAutenticado, UUID identificadorSessaoEstudo,
             DadosEventoTempoEstudo intervaloFinal) {
@@ -85,7 +123,13 @@ public class MetricasService {
         repositorioMetricasEstudo.encerrarSessaoEstudo(usuarioAutenticado.identificadorUnicoJogador(), identificadorSessaoEstudo);
     }
 
-    // RF-22 e RF-23: usa a view player_metrics (streak calculado em America/Sao_Paulo, zerando se quebrar)
+    /**
+     * Consolida o dashboard do jogador combinando perfil, aparência 2D, métricas da view
+     * {@code player_metrics}, tentativa aberta e histórico de ciclos (RF-22 e RF-23).
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @return resumo completo para renderização do dashboard do jogador
+     */
     public ResumoDashboardJogador montarDashboardJogador(UsuarioAutenticadoJwt usuarioAutenticado) {
         Objects.requireNonNull(usuarioAutenticado, "O usuario autenticado eh obrigatorio.");
         UUID identificadorJogador = usuarioAutenticado.identificadorUnicoJogador();
@@ -130,16 +174,38 @@ public class MetricasService {
                 historicoCiclos);
     }
 
+    /**
+     * Lista o histórico de tentativas de ciclo do jogador autenticado.
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @return lista ordenada do histórico de runs do jogador
+     */
     public List<RegistroHistoricoCicloBanco> listarHistoricoCiclos(UsuarioAutenticadoJwt usuarioAutenticado) {
         Objects.requireNonNull(usuarioAutenticado, "O usuario autenticado eh obrigatorio.");
         return repositorioMetricasEstudo.listarHistoricoCiclos(usuarioAutenticado.identificadorUnicoJogador());
     }
 
+    /**
+     * Resultado retornado ao abrir ou recuperar uma sessão ativa de estudo.
+     *
+     * @param identificadorSessaoEstudo UUID da sessão ativa
+     * @param limiteInatividadeSegundos limite configurado de inatividade antes da pausa automática
+     */
     public record ResultadoAberturaSessaoEstudo(
             UUID identificadorSessaoEstudo,
             int limiteInatividadeSegundos) {
     }
 
+    /**
+     * Dados de um intervalo de tempo ativo de estudo enviado pelo cliente.
+     *
+     * @param identificadorSessaoEstudo UUID da sessão de estudo
+     * @param numeroSequenciaEvento número sequencial não negativo do evento
+     * @param identificadorTentativaAndarOpcional UUID opcional da tentativa de andar vinculada
+     * @param inicioIntervalo data/hora de início do intervalo
+     * @param fimIntervalo data/hora de término do intervalo
+     * @param segundosAtivosNoIntervalo quantidade de segundos ativos medidos no intervalo
+     */
     public record DadosEventoTempoEstudo(
             UUID identificadorSessaoEstudo,
             long numeroSequenciaEvento,
@@ -184,6 +250,27 @@ public class MetricasService {
         }
     }
 
+    /**
+     * Resumo completo do dashboard consolidado do jogador.
+     *
+     * @param identificadorUnicoJogador UUID único do jogador
+     * @param apelidoHeroi apelido configurado para o herói
+     * @param urlFotoPerfilGoogle URL da foto de perfil Google
+     * @param nivelExperiencia nível de experiência declarado no onboarding
+     * @param canalAquisicao canal de aquisição informado no onboarding
+     * @param codigoArmamentoPreferido código do armamento preferido do jogador
+     * @param aparenciaPadrao2D dados da aparência padrão 2D do herói
+     * @param maiorCicloDesbloqueado maior ciclo já desbloqueado
+     * @param andarMaiorCheckpoint andar inicial do maior checkpoint desbloqueado
+     * @param totalVitoriasAndares quantidade total de andares vencidos
+     * @param totalAndaresDistintosVencidos quantidade de andares distintos superados
+     * @param totalSegundosAtivosEstudo total acumulado de segundos ativos de estudo
+     * @param sequenciaAtualDiasAtivos sequência atual (streak) de dias consecutivos ativos
+     * @param maiorSequenciaDiasAtivos maior sequência histórica de dias consecutivos ativos
+     * @param limiteInatividadeSegundos limite de inatividade da sessão em segundos
+     * @param tentativaCicloAberta tentativa de ciclo atualmente aberta, ou {@code null}
+     * @param historicoTentativasCiclo lista histórica de tentativas de ciclo do jogador
+     */
     public record ResumoDashboardJogador(
             UUID identificadorUnicoJogador,
             String apelidoHeroi,

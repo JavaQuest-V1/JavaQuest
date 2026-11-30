@@ -9,13 +9,23 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-// consultas de perfil, progresso e runs sempre sob contexto RLS do jogador logado
+/**
+ * Repositório JDBC responsável pelas consultas e atualizações de perfil, progressão de ciclos,
+ * tentativas de ciclo ({@code cycle_runs}) e tentativas de andar ({@code floor_attempts})
+ * sempre sob o contexto RLS do jogador autenticado.
+ */
 @Repository
 public class RepositorioPerfilEProgressoSupabase {
 
     private final NamedParameterJdbcTemplate templateJdbcNomeado;
     private final ExecutorComandoBancoJogador executorComandoBancoJogador;
 
+    /**
+     * Inicializa o repositório de perfil e progresso do jogador.
+     *
+     * @param templateJdbcNomeado template JDBC com parâmetros nomeados
+     * @param executorComandoBancoJogador executor transacional com aplicação automática de RLS
+     */
     public RepositorioPerfilEProgressoSupabase(
             NamedParameterJdbcTemplate templateJdbcNomeado,
             ExecutorComandoBancoJogador executorComandoBancoJogador) {
@@ -23,6 +33,12 @@ public class RepositorioPerfilEProgressoSupabase {
         this.executorComandoBancoJogador = Objects.requireNonNull(executorComandoBancoJogador);
     }
 
+    /**
+     * Busca os dados de perfil e o maior ciclo desbloqueado de um jogador.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @return {@link Optional} contendo o perfil com progresso, se inicializado
+     */
     public Optional<RegistroPerfilComProgresso> buscarPerfilComProgresso(UUID identificadorUnicoJogador) {
         return executorComandoBancoJogador.executarNoContextoDoJogador(identificadorUnicoJogador, () -> {
             String consultaSql = """
@@ -52,6 +68,12 @@ public class RepositorioPerfilEProgressoSupabase {
         });
     }
 
+    /**
+     * Busca a tentativa de ciclo atualmente aberta ({@code PREPARING} ou {@code ACTIVE}) do jogador.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @return {@link Optional} com a tentativa de ciclo aberta, se houver
+     */
     public Optional<RegistroTentativaCiclo> buscarTentativaCicloAberta(UUID identificadorUnicoJogador) {
         return executorComandoBancoJogador.executarNoContextoDoJogador(identificadorUnicoJogador, () -> {
             String consultaSql = """
@@ -83,6 +105,13 @@ public class RepositorioPerfilEProgressoSupabase {
         });
     }
 
+    /**
+     * Busca uma tentativa de ciclo específica pertencente ao jogador autenticado.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo desejada
+     * @return {@link Optional} com o registro encontrado
+     */
     public Optional<RegistroTentativaCiclo> buscarTentativaCicloPorId(
             UUID identificadorUnicoJogador,
             UUID identificadorTentativaCiclo) {
@@ -117,6 +146,13 @@ public class RepositorioPerfilEProgressoSupabase {
         });
     }
 
+    /**
+     * Busca uma tentativa de andar pelo seu identificador sob contexto RLS do jogador.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @param identificadorTentativaAndar UUID da tentativa de andar
+     * @return {@link Optional} com o registro da tentativa de andar
+     */
     public Optional<RegistroTentativaAndar> buscarTentativaAndarPorId(
             UUID identificadorUnicoJogador,
             UUID identificadorTentativaAndar) {
@@ -149,6 +185,13 @@ public class RepositorioPerfilEProgressoSupabase {
         });
     }
 
+    /**
+     * Busca a tentativa de andar com status {@code ACTIVE} vinculada a uma tentativa de ciclo.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo
+     * @return {@link Optional} com a tentativa de andar ativa, se existir
+     */
     public Optional<RegistroTentativaAndar> buscarTentativaAndarAtiva(
             UUID identificadorUnicoJogador,
             UUID identificadorTentativaCiclo) {
@@ -182,6 +225,13 @@ public class RepositorioPerfilEProgressoSupabase {
         });
     }
 
+    /**
+     * Atualiza o apelido do perfil do próprio jogador sob proteção RLS.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @param novoApelidoLimpo apelido já validado e normalizado
+     * @return número de linhas atualizadas no banco
+     */
     public int atualizarApelidoJogador(UUID identificadorUnicoJogador, String novoApelidoLimpo) {
         return executorComandoBancoJogador.executarNoContextoDoJogador(identificadorUnicoJogador, () -> {
             // atualiza soh o perfil do proprio jogador (RLS barra qualquer outro id msm se tentarem)
@@ -198,6 +248,13 @@ public class RepositorioPerfilEProgressoSupabase {
         });
     }
 
+    /**
+     * Lista em ordem cronológica as chaves das variantes já enfrentadas pelo jogador em um andar específico.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @param numeroAndarNaTorre número do andar consultado
+     * @return lista ordenada de {@code variant_key} já vistas pelo jogador nesse andar
+     */
     public List<String> listarChavesVariantesVistasNoAndar(UUID identificadorUnicoJogador, int numeroAndarNaTorre) {
         return executorComandoBancoJogador.executarNoContextoDoJogador(identificadorUnicoJogador, () -> {
             String consultaSql = """
@@ -216,6 +273,18 @@ public class RepositorioPerfilEProgressoSupabase {
         });
     }
 
+    /**
+     * Registro consolidado do perfil do jogador com seu maior ciclo desbloqueado.
+     *
+     * @param identificadorUnicoJogador UUID do jogador
+     * @param apelidoHeroi apelido escolhido pelo jogador
+     * @param nivelExperienciaBanco código do nível de experiência persistido
+     * @param canalAquisicaoBanco código do canal de aquisição persistido
+     * @param codigoAparencia2D código da aparência 2D associada ao herói
+     * @param codigoArmamentoPreferido código do armamento preferido do jogador
+     * @param dataConclusaoOnboarding data/hora de conclusão do onboarding (nulo se pendente)
+     * @param maiorCicloDesbloqueado maior ciclo já desbloqueado pelo jogador
+     */
     public record RegistroPerfilComProgresso(
             UUID identificadorUnicoJogador,
             String apelidoHeroi,
@@ -226,16 +295,39 @@ public class RepositorioPerfilEProgressoSupabase {
             OffsetDateTime dataConclusaoOnboarding,
             int maiorCicloDesbloqueado) {
 
+        /**
+         * Indica se o jogador já finalizou o fluxo inicial de onboarding.
+         *
+         * @return {@code true} caso {@code dataConclusaoOnboarding} não seja nulo
+         */
         public boolean onboardingFoiConcluido() {
             return dataConclusaoOnboarding != null;
         }
 
-        // deriva o andar do maior checkpoint (1, 11, 21, 31...)
+        /**
+         * Calcula o número do andar correspondente ao maior checkpoint permanente desbloqueado (1, 11, 21, 31...).
+         *
+         * @return número do andar do maior checkpoint
+         */
         public int calcularAndarMaiorCheckpoint() {
             return 10 * (maiorCicloDesbloqueado - 1) + 1;
         }
     }
 
+    /**
+     * Registro de uma tentativa de ciclo ({@code javaquest.cycle_runs}).
+     *
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo
+     * @param identificadorUnicoJogador UUID do jogador dono da tentativa
+     * @param numeroCiclo número do ciclo em execução
+     * @param codigoArmamentoFixo código do armamento escolhido para a run
+     * @param statusTentativaCiclo status da run ({@code PREPARING}, {@code ACTIVE}, {@code WON}, {@code DEFEATED} ou {@code ABANDONED})
+     * @param numeroAndarAtual andar atual da run
+     * @param quantidadeVidasRestantes saldo de vidas restantes
+     * @param quantidadeDicasRestantes saldo de dicas restantes
+     * @param iniciadaEm data/hora de abertura da run
+     * @param encerradaEm data/hora de encerramento da run (nulo se ainda aberta)
+     */
     public record RegistroTentativaCiclo(
             UUID identificadorTentativaCiclo,
             UUID identificadorUnicoJogador,
@@ -249,6 +341,19 @@ public class RepositorioPerfilEProgressoSupabase {
             OffsetDateTime encerradaEm) {
     }
 
+    /**
+     * Registro de uma tentativa de andar ({@code javaquest.floor_attempts}).
+     *
+     * @param identificadorTentativaAndar UUID da tentativa de andar
+     * @param identificadorUnicoJogador UUID do jogador
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo pai
+     * @param numeroCiclo número do ciclo
+     * @param numeroAndar número do andar na torre
+     * @param identificadorDesafioNoBanco identificador do desafio sorteado
+     * @param statusTentativaAndar status da tentativa de andar
+     * @param iniciadaEm data/hora de abertura da tentativa
+     * @param encerradaEm data/hora de encerramento da tentativa (nulo se ativa)
+     */
     public record RegistroTentativaAndar(
             UUID identificadorTentativaAndar,
             UUID identificadorUnicoJogador,

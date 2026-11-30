@@ -9,7 +9,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-// rate limiter simples em janela deslizante de 60s pra barrar spam em submissao e dica (RNF-14)
+/**
+ * Controlador de limite de taxa (rate limiter) em janela deslizante de 60 segundos
+ * para impedir spam em submissões de código e solicitações de dicas (RNF-14).
+ */
 @Component
 public class ControladorLimiteTaxaRequisicoes {
 
@@ -19,6 +22,12 @@ public class ControladorLimiteTaxaRequisicoes {
     private final int maximoDicasPorMinuto;
     private final ConcurrentHashMap<String, Deque<Instant>> historicoRequisicoesPorChave = new ConcurrentHashMap<>();
 
+    /**
+     * Inicializa o controlador com os limites máximos configurados para submissões e dicas por minuto.
+     *
+     * @param maximoSubmissoesPorMinuto limite máximo de submissões por jogador em 60 segundos
+     * @param maximoDicasPorMinuto limite máximo de solicitações de dica por jogador em 60 segundos
+     */
     public ControladorLimiteTaxaRequisicoes(
             @Value("${javaquest.limite-taxa.maximo-submissoes-por-minuto:30}") int maximoSubmissoesPorMinuto,
             @Value("${javaquest.limite-taxa.maximo-dicas-por-minuto:20}") int maximoDicasPorMinuto) {
@@ -26,10 +35,22 @@ public class ControladorLimiteTaxaRequisicoes {
         this.maximoDicasPorMinuto = Math.max(1, maximoDicasPorMinuto);
     }
 
+    /**
+     * Valida se o jogador ainda está dentro do limite por minuto para submissões de código.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @throws ExcecaoLimiteTaxaExcedido se o limite por minuto tiver sido atingido
+     */
     public void validarLimiteSubmissaoCodigo(UUID identificadorUnicoJogador) {
         validarLimite(identificadorUnicoJogador, "SUBMISSAO", maximoSubmissoesPorMinuto);
     }
 
+    /**
+     * Valida se o jogador ainda está dentro do limite por minuto para solicitações de dica.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @throws ExcecaoLimiteTaxaExcedido se o limite por minuto tiver sido atingido
+     */
     public void validarLimiteSolicitacaoDica(UUID identificadorUnicoJogador) {
         validarLimite(identificadorUnicoJogador, "DICA", maximoDicasPorMinuto);
     }

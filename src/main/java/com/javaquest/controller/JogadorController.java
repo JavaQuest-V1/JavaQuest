@@ -26,7 +26,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// controla perfil do jogador, conclusao de onboarding e catalogos 2D (RF-02 a RF-07)
+/**
+ * Controlador REST responsável pela gestão do perfil do jogador, conclusão do onboarding,
+ * atualização de apelido e consulta aos catálogos visuais 2D de armamentos e aparência (RF-02 a RF-07).
+ */
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "Jogador e Catálogo 2D", description = "Perfil do jogador, onboarding, apelido e catálogos de armas/aparência 2D.")
@@ -34,10 +37,21 @@ public class JogadorController {
 
     private final JogadorService servicoJogador;
 
+    /**
+     * Inicializa o controlador de jogador com o serviço de perfil e catálogo.
+     *
+     * @param servicoJogador serviço de operações de perfil e catálogo 2D
+     */
     public JogadorController(JogadorService servicoJogador) {
         this.servicoJogador = Objects.requireNonNull(servicoJogador);
     }
 
+    /**
+     * Retorna o perfil completo e o resumo de progressão do jogador atualmente autenticado.
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @return perfil completo do jogador logado
+     */
     @GetMapping("/jogadores/eu")
     @Operation(summary = "Obter perfil completo do jogador logado")
     public ResponseEntity<PerfilCompletoJogador> obterMeuPerfil(
@@ -46,6 +60,15 @@ public class JogadorController {
         return ResponseEntity.ok(servicoJogador.obterPerfilCompleto(usuarioAutenticado));
     }
 
+    /**
+     * Conclui o onboarding do jogador gravando apelido, nível de experiência, canal de aquisição
+     * e armamento inicial de forma idempotente (RF-02, RF-03, RF-04 e RF-07).
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência ({@code Idempotency-Key})
+     * @param requisicaoOnboarding payload validado com os dados do wizard de onboarding
+     * @return perfil completo atualizado após conclusão do onboarding
+     */
     @PostMapping("/jogadores/eu/onboarding")
     @Operation(
             summary = "Concluir onboarding do jogador",
@@ -71,6 +94,13 @@ public class JogadorController {
         return ResponseEntity.ok(perfilAtualizado);
     }
 
+    /**
+     * Atualiza o apelido exibido para o herói do jogador autenticado (RF-02).
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @param requisicaoApelido payload contendo o novo apelido validado
+     * @return perfil completo com o novo apelido persistido
+     */
     @PatchMapping("/jogadores/eu/apelido")
     @Operation(summary = "Atualizar apelido do herói")
     public ResponseEntity<PerfilCompletoJogador> atualizarApelido(
@@ -83,12 +113,22 @@ public class JogadorController {
         return ResponseEntity.ok(perfilAtualizado);
     }
 
+    /**
+     * Lista todos os armamentos 2D ativos disponíveis no catálogo (Espada e Cajado).
+     *
+     * @return lista de registros de armamentos 2D ativos
+     */
     @GetMapping("/catalogo/armamentos")
     @Operation(summary = "Listar armamentos 2D ativos (Espada e Cajado)")
     public ResponseEntity<List<RegistroArmamentoCatalogo2D>> listarArmamentosAtivos() {
         return ResponseEntity.ok(servicoJogador.listarArmamentosAtivos());
     }
 
+    /**
+     * Obtém a configuração padrão de aparência 2D do herói cadastrada no catálogo.
+     *
+     * @return registro da aparência padrão 2D do herói
+     */
     @GetMapping("/catalogo/aparencia")
     @Operation(summary = "Obter aparência padrão 2D do herói")
     public ResponseEntity<RegistroAparenciaHeroi2D> obterAparenciaPadraoHeroi() {

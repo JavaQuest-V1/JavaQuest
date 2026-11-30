@@ -23,7 +23,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// endpoints do dashboard, historico de runs e cronometro de sessao de estudo (RF-22, RF-23 e RF-24)
+/**
+ * Controlador REST para consulta do dashboard consolidado do jogador, histórico de ciclos
+ * e controle do cronômetro de sessões de estudo (RF-22, RF-23 e RF-24).
+ */
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "Métricas, Dashboard e Sessões de Estudo", description = "Dashboard do jogador, streak oficial em America/Sao_Paulo, histórico de runs e cronômetro de estudo.")
@@ -31,10 +34,22 @@ public class MetricasController {
 
     private final MetricasService servicoMetricas;
 
+    /**
+     * Inicializa o controlador de métricas com o serviço correspondente.
+     *
+     * @param servicoMetricas serviço de dashboard, histórico e sessões de estudo
+     */
     public MetricasController(MetricasService servicoMetricas) {
         this.servicoMetricas = Objects.requireNonNull(servicoMetricas);
     }
 
+    /**
+     * Retorna os indicadores consolidados do dashboard do jogador, incluindo ofensiva (streak)
+     * oficial em {@code America/Sao_Paulo}, precisão e tempo de estudo.
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @return resumo consolidado de métricas do dashboard
+     */
     @GetMapping("/metricas/dashboard")
     @Operation(summary = "Obter dashboard consolidado do jogador")
     public ResponseEntity<ResumoDashboardJogador> obterDashboardJogador(
@@ -43,6 +58,12 @@ public class MetricasController {
         return ResponseEntity.ok(servicoMetricas.montarDashboardJogador(usuarioAutenticado));
     }
 
+    /**
+     * Lista o histórico completo de tentativas de ciclo (vitórias, derrotas, abandonos e replays) do jogador.
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @return lista ordenada do histórico de tentativas de ciclo
+     */
     @GetMapping("/metricas/historico-ciclos")
     @Operation(summary = "Listar histórico de tentativas de ciclo (vitórias, derrotas, abandonos e replays)")
     public ResponseEntity<List<RegistroHistoricoCicloBanco>> listarHistoricoCiclos(
@@ -51,6 +72,12 @@ public class MetricasController {
         return ResponseEntity.ok(servicoMetricas.listarHistoricoCiclos(usuarioAutenticado));
     }
 
+    /**
+     * Abre uma nova sessão de estudo ativa para o jogador ou recupera a sessão já aberta.
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @return identificador e metadados da sessão de estudo ativa
+     */
     @PostMapping("/sessoes-estudo/abrir")
     @Operation(summary = "Abrir ou recuperar sessão única de estudo ativa")
     public ResponseEntity<ResultadoAberturaSessaoEstudo> abrirSessaoEstudo(
@@ -59,6 +86,14 @@ public class MetricasController {
         return ResponseEntity.ok(servicoMetricas.abrirOuRecuperarSessaoEstudo(usuarioAutenticado));
     }
 
+    /**
+     * Registra um intervalo de tempo ativo de estudo de forma idempotente por número de sequência.
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @param identificadorSessaoEstudo UUID da sessão de estudo ativa
+     * @param requisicaoTempo dados validados do intervalo de tempo ativo
+     * @return resposta HTTP 204 (No Content) após gravação
+     */
     @PostMapping("/sessoes-estudo/{identificadorSessaoEstudo}/eventos-tempo")
     @Operation(
             summary = "Registrar intervalo de tempo ativo na sessão",
@@ -81,6 +116,13 @@ public class MetricasController {
         return ResponseEntity.noContent().build();
     }
 
+    /**
+     * Encerra formalmente uma sessão de estudo ativa do jogador.
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @param identificadorSessaoEstudo UUID da sessão de estudo a ser encerrada
+     * @return resposta HTTP 204 (No Content) após encerramento
+     */
     @PostMapping("/sessoes-estudo/{identificadorSessaoEstudo}/encerrar")
     @Operation(summary = "Encerrar sessão de estudo ativa")
     public ResponseEntity<Void> encerrarSessaoEstudo(

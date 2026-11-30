@@ -9,7 +9,11 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 
-// valida claims obrigatorias do JWT do Supabase Auth (aud, role, sub UUID e provedor Google em app_metadata)
+/**
+ * Validador customizado de tokens JWT do Supabase Auth responsável por verificar
+ * audiência, papel ({@code role}), formato UUID do {@code sub}, exclusividade do provedor Google
+ * em {@code app_metadata} e status de encerramento da sessão autenticada.
+ */
 public class ValidadorClaimsTokenSupabase implements OAuth2TokenValidator<Jwt> {
 
     private static final String AUDIENCIA_ESPERADA = "authenticated";
@@ -20,11 +24,23 @@ public class ValidadorClaimsTokenSupabase implements OAuth2TokenValidator<Jwt> {
 
     private final RepositorioSessoesAutenticadas sessoesAutenticadas;
 
+    /**
+     * Cria o validador de claims do Supabase Auth.
+     *
+     * @param exigirProvedorGoogle indica se apenas tokens autenticados via Google OAuth devem ser aceitos
+     * @param sessoesAutenticadas repositório utilizado para verificar se a sessão foi encerrada
+     */
     public ValidadorClaimsTokenSupabase(boolean exigirProvedorGoogle, RepositorioSessoesAutenticadas sessoesAutenticadas) {
         this.sessoesAutenticadas = sessoesAutenticadas;
         this.exigirProvedorGoogle = exigirProvedorGoogle;
     }
 
+    /**
+     * Executa a validação de todas as claims obrigatórias e do estado da sessão do token JWT.
+     *
+     * @param tokenJwt token JWT recebido na requisição HTTP
+     * @return resultado de sucesso ou falha com descrição do erro de validação
+     */
     @Override
     public OAuth2TokenValidatorResult validate(Jwt tokenJwt) {
         // 1. confere se a audiencia tem "authenticated" (evita token de outro servico)

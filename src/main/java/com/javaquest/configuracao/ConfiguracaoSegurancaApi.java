@@ -23,7 +23,10 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-// trava a API como Resource Server stateless validando JWT ES256/RS256 do Supabase Auth (RNF-10 e RNF-13)
+/**
+ * Configuração de segurança stateless (OAuth 2.0 Resource Server) da API REST do Java Quest,
+ * validando tokens JWT ES256/RS256 emitidos pelo Supabase Auth e aplicando políticas CORS (RNF-10 e RNF-13).
+ */
 @Configuration
 public class ConfiguracaoSegurancaApi {
 
@@ -39,6 +42,20 @@ public class ConfiguracaoSegurancaApi {
     @Value("${javaquest.seguranca.exigir-provedor-google:true}")
     private boolean exigirProvedorGoogle;
 
+    /**
+     * Construtor padrão da classe de configuração de segurança da API.
+     */
+    public ConfiguracaoSegurancaApi() {
+    }
+
+    /**
+     * Configura a cadeia de filtros HTTP do Spring Security com política stateless,
+     * liberação apenas dos endpoints públicos de saúde/Swagger e validação JWT obrigatória nas demais rotas.
+     *
+     * @param configuradorHttp construtor de configuração de segurança HTTP
+     * @return cadeia de filtros construída ({@link SecurityFilterChain})
+     * @throws Exception caso ocorra erro ao construir a cadeia de filtros
+     */
     @Bean
     public SecurityFilterChain cadeiaFiltrosSegurancaApi(HttpSecurity configuradorHttp) throws Exception {
         configuradorHttp
@@ -55,7 +72,13 @@ public class ConfiguracaoSegurancaApi {
         return configuradorHttp.build();
     }
 
-    // o projeto Supabase atual assina JWT com ES256 (EC P-256), ent precisa liberar ES256 alem de RS256 no Nimbus
+    /**
+     * Cria o decodificador JWT do Supabase Auth com suporte aos algoritmos ES256 e RS256
+     * e validação de claims obrigatórias e revogação de sessões.
+     *
+     * @param sessoesAutenticadas repositório de sessões autenticadas para checagem de logout/revogação
+     * @return instância configurada de {@link JwtDecoder}
+     */
     @Bean
     public JwtDecoder decodificadorJwtSupabase(RepositorioSessoesAutenticadas sessoesAutenticadas) {
         NimbusJwtDecoder decodificadorNimbus = NimbusJwtDecoder.withJwkSetUri(urlJwksSupabase)
@@ -75,8 +98,11 @@ public class ConfiguracaoSegurancaApi {
         return decodificadorNimbus;
     }
 
-    // o nome "corsConfigurationSource" eh o que o Spring Security procura no .cors(withDefaults());
-    // com outro nome ele cai no CORS vazio do Spring MVC e o navegador bloqueia o front
+    /**
+     * Define a fonte de configuração CORS da API a partir das origens permitidas configuradas no ambiente.
+     *
+     * @return fonte de configuração CORS registrada para todas as rotas
+     */
     @Bean(name = "corsConfigurationSource")
     public CorsConfigurationSource fonteConfiguracaoCors() {
         List<String> listaOrigensPermitidas = Arrays.stream(origensCorsPermitidasTexto.split(","))

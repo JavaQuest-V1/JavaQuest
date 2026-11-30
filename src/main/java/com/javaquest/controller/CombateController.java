@@ -24,7 +24,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// endpoints criticos de combate em blocos, sorteio anti-memorizacao e dicas pedagogicas (RF-13 a RF-21)
+/**
+ * Controlador REST para os fluxos críticos de combate na arena em blocos, sorteio anti-memorização
+ * e entrega controlada de dicas pedagógicas (RF-13 a RF-21 e RNF-14).
+ */
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "Combate na Arena e Dicas", description = "Início de andar com sorteio rogue-lite, submissão de blocos e solicitação de dica pedagógica.")
@@ -34,6 +37,13 @@ public class CombateController {
     private final VidasDicasService servicoVidasDicas;
     private final ControladorLimiteTaxaRequisicoes controladorLimiteTaxa;
 
+    /**
+     * Inicializa o controlador de combate com os serviços de arena, dicas e rate limiting.
+     *
+     * @param servicoCombate serviço responsável pela abertura de andares e avaliação de submissões
+     * @param servicoVidasDicas serviço responsável pela gestão de vidas e entrega de dicas pedagógicas
+     * @param controladorLimiteTaxa controlador de limite de requisições por minuto
+     */
     public CombateController(
             CombateService servicoCombate,
             VidasDicasService servicoVidasDicas,
@@ -43,6 +53,15 @@ public class CombateController {
         this.controladorLimiteTaxa = Objects.requireNonNull(controladorLimiteTaxa);
     }
 
+    /**
+     * Inicia o andar atual de uma tentativa de ciclo, sorteando uma variante diferente da anterior (RF-21),
+     * travando o armamento escolhido e devolvendo os blocos embaralhados sem expor o gabarito.
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência ({@code Idempotency-Key})
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo (run) aberta
+     * @return dados de abertura do andar e instância pública do desafio em blocos
+     */
     @PostMapping("/tentativas-ciclo/{identificadorTentativaCiclo}/andares/iniciar")
     @Operation(
             summary = "Iniciar andar atual e sortear desafio em blocos",
@@ -59,6 +78,16 @@ public class CombateController {
         return ResponseEntity.ok(abertura);
     }
 
+    /**
+     * Recebe e avalia os blocos preenchidos pelo jogador nas lacunas do andar atual,
+     * aplicando rate limiting, classificação de erro e persistência atômica do turno de combate.
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência ({@code Idempotency-Key})
+     * @param identificadorTentativaAndar UUID da tentativa de andar ativa
+     * @param requisicaoSubmissao mapa validado de blocos escolhidos por lacuna
+     * @return resultado completo do turno de combate, dano, vidas restantes e progressão
+     */
     @PostMapping("/tentativas-andar/{identificadorTentativaAndar}/submissoes")
     @Operation(
             summary = "Submeter blocos preenchidos nas lacunas",
@@ -84,6 +113,15 @@ public class CombateController {
         return ResponseEntity.ok(resultado);
     }
 
+    /**
+     * Solicita uma dica pedagógica vinculada a uma submissão incorreta específica,
+     * respeitando o limite de 1 dica por erro, até 3 dicas por ciclo e rate limiting (RF-14 / RNF-14).
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência ({@code Idempotency-Key})
+     * @param identificadorSubmissao UUID da submissão incorreta elegível para dica
+     * @return conteúdo da dica pedagógica liberada e saldo de dicas restantes no ciclo
+     */
     @PostMapping("/submissoes/{identificadorSubmissao}/dica")
     @Operation(
             summary = "Solicitar dica pedagógica para submissão incorreta",

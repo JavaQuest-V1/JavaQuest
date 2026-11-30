@@ -9,13 +9,22 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-// integra as funcoes de sessao de estudo e as views de dashboard/streak direto do Supabase
+/**
+ * Repositório JDBC que integra as funções SQL de sessão de estudo e as views consolidadas
+ * de métricas ({@code javaquest.player_metrics}) e histórico ({@code javaquest.run_history}) no Supabase.
+ */
 @Repository
 public class RepositorioMetricasEstudoSupabase {
 
     private final NamedParameterJdbcTemplate templateJdbcNomeado;
     private final ExecutorComandoBancoJogador executorComandoBancoJogador;
 
+    /**
+     * Inicializa o repositório de métricas e sessões de estudo.
+     *
+     * @param templateJdbcNomeado template JDBC com parâmetros nomeados
+     * @param executorComandoBancoJogador executor transacional com aplicação automática de RLS
+     */
     public RepositorioMetricasEstudoSupabase(
             NamedParameterJdbcTemplate templateJdbcNomeado,
             ExecutorComandoBancoJogador executorComandoBancoJogador) {
@@ -23,6 +32,12 @@ public class RepositorioMetricasEstudoSupabase {
         this.executorComandoBancoJogador = Objects.requireNonNull(executorComandoBancoJogador);
     }
 
+    /**
+     * Abre uma nova sessão de estudo ativa ou retorna o UUID da sessão já aberta para o jogador.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @return UUID da sessão de estudo ativa
+     */
     public UUID abrirOuRecuperarSessaoEstudo(UUID identificadorUnicoJogador) {
         return executorComandoBancoJogador.executarNoContextoDoJogador(identificadorUnicoJogador, () ->
                 templateJdbcNomeado.queryForObject(
@@ -31,6 +46,18 @@ public class RepositorioMetricasEstudoSupabase {
                         UUID.class));
     }
 
+    /**
+     * Registra um intervalo de tempo ativo de estudo via {@code javaquest.record_study_time}
+     * com validação de sequência e não sobreposição no banco.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @param identificadorSessaoEstudo UUID da sessão de estudo ativa
+     * @param numeroSequenciaEvento número de sequência do evento dentro da sessão
+     * @param identificadorTentativaAndarOpcional UUID opcional da tentativa de andar relacionada
+     * @param inicioIntervalo instante inicial do intervalo
+     * @param fimIntervalo instante final do intervalo
+     * @param segundosAtivosNoIntervalo total de segundos ativos contabilizados no intervalo
+     */
     public void registrarIntervaloTempoEstudo(
             UUID identificadorUnicoJogador,
             UUID identificadorSessaoEstudo,
@@ -62,6 +89,12 @@ public class RepositorioMetricasEstudoSupabase {
         });
     }
 
+    /**
+     * Encerra uma sessão de estudo aberta via {@code javaquest.close_study_session}.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @param identificadorSessaoEstudo UUID da sessão de estudo a encerrar
+     */
     public void encerrarSessaoEstudo(UUID identificadorUnicoJogador, UUID identificadorSessaoEstudo) {
         executorComandoBancoJogador.executarSemRetornoNoContextoDoJogador(identificadorUnicoJogador, () -> {
             MapSqlParameterSource parametros = new MapSqlParameterSource()
@@ -73,7 +106,13 @@ public class RepositorioMetricasEstudoSupabase {
         });
     }
 
-    // usa a view player_metrics com security_invoker=true e fuso America/Sao_Paulo ja garantido no SQL
+    /**
+     * Consulta a view {@code javaquest.player_metrics} sob RLS ({@code security_invoker=true})
+     * com cálculo oficial de ofensiva (streak) no fuso {@code America/Sao_Paulo}.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @return {@link Optional} com as métricas consolidadas do jogador
+     */
     public Optional<RegistroMetricasConsolidadasJogador> buscarMetricasConsolidadas(UUID identificadorUnicoJogador) {
         return executorComandoBancoJogador.executarNoContextoDoJogador(identificadorUnicoJogador, () -> {
             String consultaSql = """
@@ -98,6 +137,12 @@ public class RepositorioMetricasEstudoSupabase {
         });
     }
 
+    /**
+     * Lista o histórico de tentativas de ciclo do jogador ordenado da mais recente para a mais antiga.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @return lista de registros históricos de runs na view {@code javaquest.run_history}
+     */
     public List<RegistroHistoricoCicloBanco> listarHistoricoCiclos(UUID identificadorUnicoJogador) {
         return executorComandoBancoJogador.executarNoContextoDoJogador(identificadorUnicoJogador, () -> {
             String consultaSql = """
@@ -128,6 +173,16 @@ public class RepositorioMetricasEstudoSupabase {
         });
     }
 
+    /**
+     * Métricas agregadas de desempenho e estudo de um jogador.
+     *
+     * @param identificadorUnicoJogador UUID do jogador
+     * @param totalVitoriasAndares quantidade total de andares vencidos
+     * @param totalAndaresDistintosVencidos quantidade de andares distintos superados
+     * @param totalSegundosAtivosEstudo total acumulado de segundos ativos de estudo
+     * @param maiorSequenciaDiasAtivos maior sequência histórica de dias consecutivos ativos
+     * @param sequenciaAtualDiasAtivos sequência atual de dias consecutivos ativos
+     */
     public record RegistroMetricasConsolidadasJogador(
             UUID identificadorUnicoJogador,
             long totalVitoriasAndares,
@@ -137,6 +192,21 @@ public class RepositorioMetricasEstudoSupabase {
             long sequenciaAtualDiasAtivos) {
     }
 
+    /**
+     * Registro histórico consolidado de uma tentativa de ciclo.
+     *
+     * @param identificadorTentativaCiclo UUID da run
+     * @param numeroCiclo número do ciclo jogado
+     * @param codigoArmamento código do armamento usado na run
+     * @param statusTentativaCiclo status final ou atual da run
+     * @param andarAlcancado último andar alcançado na run
+     * @param vidasRestantes quantidade de vidas remanescentes
+     * @param dicasRestantes quantidade de dicas remanescentes
+     * @param iniciadaEm data/hora de início da run
+     * @param encerradaEm data/hora de encerramento da run (nulo se ainda aberta)
+     * @param quantidadeVitoriasNaRun número de andares vencidos nesta run
+     * @param segundosAtivosNaRun segundos ativos contabilizados nesta run
+     */
     public record RegistroHistoricoCicloBanco(
             UUID identificadorTentativaCiclo,
             int numeroCiclo,

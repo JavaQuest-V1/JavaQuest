@@ -13,7 +13,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-// porta unica de acesso transacional pro Supabase q aplica o contexto RLS por jogador
+/**
+ * Porta única de acesso transacional ao banco Supabase que aplica automaticamente
+ * o contexto de Row-Level Security ({@code javaquest.player_id}) por jogador em cada transação.
+ */
 @Component
 public class ExecutorComandoBancoJogador {
 
@@ -27,6 +30,13 @@ public class ExecutorComandoBancoJogador {
     private final TransactionTemplate modeloTransacaoBanco;
     private final ObjectMapper conversorJsonJackson;
 
+    /**
+     * Inicializa o executor de comandos transacionais com JDBC nomeado, gerenciador de transação e Jackson.
+     *
+     * @param templateJdbcNomeado template JDBC com parâmetros nomeados
+     * @param modeloTransacaoBanco template programático de transações Spring
+     * @param conversorJsonJackson serializador/desserializador JSON Jackson
+     */
     public ExecutorComandoBancoJogador(
             NamedParameterJdbcTemplate templateJdbcNomeado,
             TransactionTemplate modeloTransacaoBanco,
@@ -36,7 +46,17 @@ public class ExecutorComandoBancoJogador {
         this.conversorJsonJackson = Objects.requireNonNull(conversorJsonJackson);
     }
 
-    // executa operacao mutavel idempotente (register, onboarding, prepare, weapon, start_floor, submit, hint, abandon)
+    /**
+     * Executa um comando mutável idempotente via função {@code javaquest.command} no Supabase
+     * (como {@code register}, {@code onboarding}, {@code prepare}, {@code weapon}, {@code start_floor},
+     * {@code submit}, {@code hint} e {@code abandon}) sob o contexto RLS do jogador.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado para isolamento RLS
+     * @param chaveIdempotenciaRequisicao chave UUID de idempotência da requisição
+     * @param nomeOperacaoBanco nome da operação suportada por {@code javaquest.command}
+     * @param payloadOperacao mapa de parâmetros enviados como JSONB para o banco
+     * @return nó JSON ({@link JsonNode}) devolvido pela função PL/pgSQL
+     */
     public JsonNode executarComandoIdempotente(
             UUID identificadorUnicoJogador,
             UUID chaveIdempotenciaRequisicao,
@@ -69,7 +89,15 @@ public class ExecutorComandoBancoJogador {
         });
     }
 
-    // seta o id do jogador na transacao pro RLS do banco liberar soh os dados dele msm (expira no commit/rollback)
+    /**
+     * Executa uma operação transacional definindo {@code javaquest.player_id} apenas para a transação atual,
+     * garantindo isolamento RLS e evitando vazamento de contexto no pool de conexões HikariCP.
+     *
+     * @param <T> tipo do valor retornado pela operação transacional
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @param acaoProtegidaNoBanco função executada dentro da transação protegida
+     * @return resultado devolvido pela ação transacional
+     */
     public <T> T executarNoContextoDoJogador(
             UUID identificadorUnicoJogador,
             Supplier<T> acaoProtegidaNoBanco) {
@@ -82,6 +110,12 @@ public class ExecutorComandoBancoJogador {
         });
     }
 
+    /**
+     * Executa uma ação transacional sem valor de retorno sob o contexto RLS do jogador.
+     *
+     * @param identificadorUnicoJogador UUID do jogador autenticado
+     * @param acaoProtegidaNoBanco procedimento executado dentro da transação protegida
+     */
     public void executarSemRetornoNoContextoDoJogador(
             UUID identificadorUnicoJogador,
             Runnable acaoProtegidaNoBanco) {
@@ -91,6 +125,12 @@ public class ExecutorComandoBancoJogador {
         });
     }
 
+    /**
+     * Desserializa o bloco {@code validation} retornado pelo comando de submissão do banco.
+     *
+     * @param resposta nó JSON completo devolvido por {@code javaquest.command('submit')}
+     * @return instância confirmada de {@link ResultadoValidacaoBlocosJava}
+     */
     public ResultadoValidacaoBlocosJava lerValidacaoConfirmada(JsonNode resposta) {
         return conversorJsonJackson.treeToValue(resposta.required("validation"),
                 ResultadoValidacaoBlocosJava.class);

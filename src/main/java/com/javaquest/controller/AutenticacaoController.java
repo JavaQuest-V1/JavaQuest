@@ -20,7 +20,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-// endpoints de saude e sincronizacao da sessao Google (Supabase Auth -> Backend Java)
+/**
+ * Controlador REST responsável pela verificação de saúde da API, sincronização de sessão
+ * autenticada via Google (Supabase Auth) e encerramento explícito de sessão (RF-01, RF-02 e RF-05).
+ */
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "Autenticação e Sessão", description = "Sincronização do login Google via JWT do Supabase Auth e logout.")
@@ -28,11 +31,20 @@ public class AutenticacaoController {
 
     private final AutenticacaoService servicoAutenticacao;
 
+    /**
+     * Cria o controlador de autenticação com o serviço de sessão correspondente.
+     *
+     * @param servicoAutenticacao serviço responsável pela sincronização e encerramento de sessões
+     */
     public AutenticacaoController(AutenticacaoService servicoAutenticacao) {
         this.servicoAutenticacao = Objects.requireNonNull(servicoAutenticacao);
     }
 
-    // rota publica soh pro front e deploy checarem se a API subiu certinho
+    /**
+     * Endpoint público de verificação de saúde da API para monitoramento e readiness do frontend.
+     *
+     * @return resposta HTTP 200 contendo status {@code ONLINE}, nome da aplicação e timestamp do servidor
+     */
     @GetMapping("/saude")
     @Operation(summary = "Verifica saúde da API", description = "Endpoint público para checar se o backend está online.")
     public ResponseEntity<Map<String, Object>> verificarSaudeApi() {
@@ -42,6 +54,14 @@ public class AutenticacaoController {
                 "instanteServidor", OffsetDateTime.now()));
     }
 
+    /**
+     * Sincroniza o usuário autenticado via Google OAuth no Supabase Auth com o perfil persistido
+     * no backend, criando registros iniciais de forma idempotente e abrindo sessão de estudo.
+     *
+     * @param tokenJwtAutenticado token JWT autenticado injetado pelo Spring Security
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência enviada no cabeçalho {@code Idempotency-Key}
+     * @return resultado da sincronização contendo dados do perfil, sessão ativa e flag de onboarding pendente
+     */
     @PostMapping("/autenticacao/sessao")
     @Operation(
             summary = "Sincronizar sessão após login Google",
@@ -56,6 +76,13 @@ public class AutenticacaoController {
         return ResponseEntity.ok(resultado);
     }
 
+    /**
+     * Encerra a sessão de estudo ativa e registra a revogação da sessão autenticada do jogador (RF-05).
+     *
+     * @param tokenJwtAutenticado token JWT autenticado do jogador
+     * @param requisicaoLogout corpo opcional informando o identificador da sessão de estudo a encerrar
+     * @return resposta HTTP 204 (No Content) em caso de sucesso
+     */
     @PostMapping("/autenticacao/logout")
     @Operation(
             summary = "Encerrar sessão no backend",

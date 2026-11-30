@@ -15,7 +15,10 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 
-// catalogo com 3 variantes em blocos pra cada um dos 10 andares oficiais da apresentacao
+/**
+ * Catálogo padrão em memória contendo 3 variantes de desafios em blocos para cada um dos
+ * 10 andares iniciais da torre (do andar 1 de variáveis ao andar 10 de chefe integrador).
+ */
 @Component
 public class CatalogoDesafiosBlocosPadrao implements ProvedorCatalogoDesafiosBlocos {
 
@@ -26,6 +29,9 @@ public class CatalogoDesafiosBlocosPadrao implements ProvedorCatalogoDesafiosBlo
     private final Map<Long, DefinicaoVarianteDesafioBlocos> mapaVariantesPorIdentificador = new LinkedHashMap<>();
     private long proximoIdentificadorDesafio = 1L;
 
+    /**
+     * Inicializa e carrega em memória todas as variantes padrão dos andares 1 a 10.
+     */
     public CatalogoDesafiosBlocosPadrao() {
         carregarAndar01VariaveisETipagem();
         carregarAndar02DadosPrimitivos();
@@ -39,6 +45,9 @@ public class CatalogoDesafiosBlocosPadrao implements ProvedorCatalogoDesafiosBlo
         carregarAndar10BossIntegrador();
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public List<DefinicaoVarianteDesafioBlocos> listarVariantesAtivasPorAndar(int numeroAndarNaTorre) {
         List<DefinicaoVarianteDesafioBlocos> variantes = mapaVariantesPorAndar.getOrDefault(
@@ -49,11 +58,17 @@ public class CatalogoDesafiosBlocosPadrao implements ProvedorCatalogoDesafiosBlo
                 .toList();
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public Optional<DefinicaoVarianteDesafioBlocos> buscarVariantePorIdentificador(Long identificadorDesafioNoBanco) {
         return Optional.ofNullable(mapaVariantesPorIdentificador.get(identificadorDesafioNoBanco));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public Optional<DefinicaoVarianteDesafioBlocos> buscarVariantePorAndarEChave(
             int numeroAndarNaTorre,

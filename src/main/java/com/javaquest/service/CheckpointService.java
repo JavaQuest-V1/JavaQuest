@@ -19,16 +19,30 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
-// gerencia trilha de ciclos, checkpoints permanentes (11, 21, 31...) e ciclo de vida das runs no Supabase
+/**
+ * Serviço responsável pelo gerenciamento da trilha de ciclos, checkpoints permanentes
+ * (andares 1, 11, 21, 31...) e ciclo de vida das tentativas de ciclo ({@code PREPARING}, {@code ACTIVE},
+ * {@code ABANDONED}) integradas ao Supabase (RF-08 a RF-12 e RF-15).
+ */
 @Service
 public class CheckpointService {
 
+    /**
+     * Quantidade fixa de andares que compõem cada ciclo da torre (9 andares normais + 1 chefe).
+     */
     public static final int QUANTIDADE_ANDARES_POR_CICLO = 10;
 
     private final ExecutorComandoBancoJogador executorComandoBancoJogador;
     private final RepositorioCatalogoBancoSupabase repositorioCatalogoBanco;
     private final RepositorioPerfilEProgressoSupabase repositorioPerfilEProgresso;
 
+    /**
+     * Inicializa o serviço de checkpoints e trilha de ciclos.
+     *
+     * @param executorComandoBancoJogador executor transacional de comandos idempotentes no Supabase
+     * @param repositorioCatalogoBanco repositório do catálogo de ciclos e andares
+     * @param repositorioPerfilEProgresso repositório de perfil, progresso e runs do jogador
+     */
     public CheckpointService(
             ExecutorComandoBancoJogador executorComandoBancoJogador,
             RepositorioCatalogoBancoSupabase repositorioCatalogoBanco,
@@ -38,11 +52,23 @@ public class CheckpointService {
         this.repositorioPerfilEProgresso = Objects.requireNonNull(repositorioPerfilEProgresso);
     }
 
-    // checkpoint eh sempre o primeiro andar de cada bloco: 1, 11, 21, 31... (e nunca 10, 20, 30 q sao chefes)
+    /**
+     * Verifica se um andar corresponde a um checkpoint permanente (primeiro andar de um ciclo: 1, 11, 21, 31...).
+     *
+     * @param numeroAndarNaTorre número do andar na torre
+     * @return {@code true} se o andar for um checkpoint permanente
+     */
     public boolean ehAndarDeCheckpoint(int numeroAndarNaTorre) {
         return numeroAndarNaTorre > 0 && ((numeroAndarNaTorre - 1) % QUANTIDADE_ANDARES_POR_CICLO == 0);
     }
 
+    /**
+     * Calcula o andar inicial de checkpoint para o número de ciclo informado.
+     *
+     * @param numeroCicloInformado número do ciclo (maior que zero)
+     * @return número do andar inicial do ciclo (ex.: ciclo 1 -&gt; 1, ciclo 2 -&gt; 11)
+     * @throws IllegalArgumentException caso {@code numeroCicloInformado} seja menor ou igual a zero
+     */
     public static int calcularAndarCheckpointDoCiclo(int numeroCicloInformado) {
         if (numeroCicloInformado <= 0) {
             throw new IllegalArgumentException("Numero do ciclo precisa ser maior que zero.");
@@ -50,7 +76,13 @@ public class CheckpointService {
         return (QUANTIDADE_ANDARES_POR_CICLO * (numeroCicloInformado - 1)) + 1;
     }
 
-    // qnd vence o chefe (10, 20, 30), libera o checkpoint seguinte (11, 21, 31)
+    /**
+     * Calcula o próximo andar de checkpoint desbloqueado imediatamente após derrotar o chefe de um ciclo.
+     *
+     * @param numeroAndarChefe número do andar do chefe (múltiplo positivo de 10)
+     * @return número do andar do próximo checkpoint (ex.: 10 -&gt; 11, 20 -&gt; 21)
+     * @throws IllegalArgumentException caso o andar informado não seja um andar de chefe
+     */
     public int calcularProximoCheckpointAposChefe(int numeroAndarChefe) {
         if (numeroAndarChefe <= 0 || numeroAndarChefe % QUANTIDADE_ANDARES_POR_CICLO != 0) {
             throw new IllegalArgumentException("O andar " + numeroAndarChefe + " nao eh um andar de chefe.");
@@ -58,7 +90,13 @@ public class CheckpointService {
         return numeroAndarChefe + 1;
     }
 
-    // RF-09 e RF-12: monta a trilha com ciclos desbloqueados, publicados e andares do catalogo
+    /**
+     * Monta a visão completa da trilha de ciclos publicados, seus andares e o status de desbloqueio
+     * do jogador, incluindo a tentativa de ciclo aberta caso exista (RF-09 e RF-12).
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @return resumo estruturado da trilha de ciclos e andares
+     */
     public ResumoTrilhaCiclosJogador listarTrilhaCiclosEAndares(UsuarioAutenticadoJwt usuarioAutenticado) {
         Objects.requireNonNull(usuarioAutenticado, "O usuario autenticado eh obrigatorio.");
         UUID identificadorJogador = usuarioAutenticado.identificadorUnicoJogador();
@@ -114,6 +152,12 @@ public class CheckpointService {
                 List.copyOf(itensTrilha));
     }
 
+    /**
+     * Consulta se o jogador possui alguma tentativa de ciclo aberta ({@code PREPARING} ou {@code ACTIVE}).
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @return {@link Optional} com o estado da tentativa aberta
+     */
     public Optional<EstadoTentativaCicloAtual> obterTentativaCicloAberta(UsuarioAutenticadoJwt usuarioAutenticado) {
         Objects.requireNonNull(usuarioAutenticado, "O usuario autenticado eh obrigatorio.");
         return repositorioPerfilEProgresso
@@ -121,7 +165,16 @@ public class CheckpointService {
                 .map(this::mapearEstadoTentativaCiclo);
     }
 
-    // RF-08, RF-11, RF-12, RF-15: abre nova run em PREPARING com 3 vidas e 3 dicas restauradas
+    /**
+     * Abre uma nova tentativa de ciclo em estado {@code PREPARING} com 3 vidas e 3 dicas restauradas
+     * a partir do checkpoint inicial do ciclo escolhido (RF-08, RF-11, RF-12 e RF-15).
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência
+     * @param numeroCicloDesejado número do ciclo desbloqueado a ser iniciado
+     * @param armamentoEscolhido armamento selecionado para a tentativa
+     * @return dados iniciais da tentativa de ciclo criada
+     */
     public ResultadoPreparacaoCiclo prepararNovaTentativaCiclo(
             UsuarioAutenticadoJwt usuarioAutenticado,
             UUID chaveIdempotenciaRequisicao,
@@ -163,7 +216,16 @@ public class CheckpointService {
                 true);
     }
 
-    // RF-08: troca arma soh enquanto a run ainda ta em PREPARING (inclusive no andar 1, sem o bug antigo!)
+    /**
+     * Troca o armamento equipado enquanto a tentativa de ciclo ainda está em {@code PREPARING},
+     * antes do início do primeiro andar (RF-08).
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo em preparação
+     * @param novoArmamentoEscolhido novo armamento desejado
+     * @return confirmação do armamento atualizado na run
+     */
     public ResultadoTrocaArmamentoCiclo trocarArmamentoEmPreparacao(
             UsuarioAutenticadoJwt usuarioAutenticado,
             UUID chaveIdempotenciaRequisicao,
@@ -193,7 +255,14 @@ public class CheckpointService {
         return new ResultadoTrocaArmamentoCiclo(identificadorTentativaCiclo, codigoArmaConfirmada);
     }
 
-    // encerra uma run aberta preservando historico e tempo ativo (pra liberar inicio de outra run/replay)
+    /**
+     * Encerra por abandono uma tentativa de ciclo aberta, preservando histórico e tempo ativo.
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo a abandonar
+     * @return resultado confirmando o status final da tentativa
+     */
     public ResultadoAbandonoCiclo abandonarTentativaCiclo(
             UsuarioAutenticadoJwt usuarioAutenticado,
             UUID chaveIdempotenciaRequisicao,
@@ -201,6 +270,16 @@ public class CheckpointService {
         return abandonarTentativaCiclo(usuarioAutenticado, chaveIdempotenciaRequisicao, identificadorTentativaCiclo, null);
     }
 
+    /**
+     * Encerra por abandono uma tentativa de ciclo aberta gravando opcionalmente o intervalo final
+     * de tempo de estudo na mesma operação atômica.
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo a abandonar
+     * @param intervaloFinal intervalo final opcional de tempo ativo de estudo
+     * @return resultado confirmando o status final da tentativa
+     */
     public ResultadoAbandonoCiclo abandonarTentativaCiclo(
             UsuarioAutenticadoJwt usuarioAutenticado, UUID chaveIdempotenciaRequisicao,
             UUID identificadorTentativaCiclo, MetricasService.DadosEventoTempoEstudo intervaloFinal) {
@@ -242,6 +321,19 @@ public class CheckpointService {
                 podeTrocarArmamento);
     }
 
+    /**
+     * Item descritivo de um ciclo na trilha de progressão do jogador.
+     *
+     * @param numeroCiclo número sequencial do ciclo
+     * @param tituloCiclo título temático do ciclo
+     * @param andarInicial primeiro andar do ciclo
+     * @param andarFinal último andar (chefe) do ciclo
+     * @param andarCheckpointInicial andar de checkpoint permanente correspondente ao ciclo
+     * @param desbloqueadoParaJogador indica se o jogador já desbloqueou este ciclo
+     * @param publicadoNoCatalogo indica se o ciclo está publicado no catálogo
+     * @param disponivelParaJogar indica se o ciclo pode ser iniciado agora pelo jogador
+     * @param andaresDoCiclo lista dos andares cadastrados neste ciclo
+     */
     public record ItemCicloNaTrilha(
             int numeroCiclo,
             String tituloCiclo,
@@ -254,6 +346,19 @@ public class CheckpointService {
             List<RegistroAndarCatalogo> andaresDoCiclo) {
     }
 
+    /**
+     * Estado consolidado da tentativa de ciclo atualmente aberta para o jogador.
+     *
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo
+     * @param numeroCiclo número do ciclo em andamento
+     * @param codigoArmamentoFixo código do armamento associado à run
+     * @param statusTentativaCiclo status atual ({@code PREPARING} ou {@code ACTIVE})
+     * @param numeroAndarAtual número do andar em que o jogador se encontra
+     * @param andarCheckpointDoCiclo andar inicial de checkpoint do ciclo
+     * @param quantidadeVidasRestantes saldo atual de vidas
+     * @param quantidadeDicasRestantes saldo atual de dicas
+     * @param podeTrocarArmamentoAgora indica se a troca de armamento ainda é permitida
+     */
     public record EstadoTentativaCicloAtual(
             UUID identificadorTentativaCiclo,
             int numeroCiclo,
@@ -266,6 +371,15 @@ public class CheckpointService {
             boolean podeTrocarArmamentoAgora) {
     }
 
+    /**
+     * Resumo completo da trilha de ciclos, checkpoints e run ativa do jogador.
+     *
+     * @param maiorCicloDesbloqueado maior ciclo já desbloqueado pelo jogador
+     * @param andarMaiorCheckpointDesbloqueado andar inicial do maior checkpoint desbloqueado
+     * @param proximoCicloAguardandoPublicacao indica se o próximo ciclo desbloqueado ainda não foi publicado
+     * @param tentativaCicloAberta tentativa de ciclo aberta atualmente, ou {@code null} se não houver
+     * @param ciclosDaTrilha lista dos ciclos publicados disponíveis na trilha
+     */
     public record ResumoTrilhaCiclosJogador(
             int maiorCicloDesbloqueado,
             int andarMaiorCheckpointDesbloqueado,
@@ -274,6 +388,18 @@ public class CheckpointService {
             List<ItemCicloNaTrilha> ciclosDaTrilha) {
     }
 
+    /**
+     * Resultado devolvido após a preparação de uma nova tentativa de ciclo.
+     *
+     * @param identificadorTentativaCiclo UUID da run criada
+     * @param numeroCiclo número do ciclo iniciado
+     * @param andarInicialDoCiclo andar de checkpoint inicial da run
+     * @param codigoArmamentoSelecionado código do armamento escolhido
+     * @param statusTentativaCiclo status inicial da tentativa ({@code PREPARING})
+     * @param quantidadeVidasIniciais total de vidas restauradas para a run
+     * @param quantidadeDicasIniciais total de dicas restauradas para a run
+     * @param podeTrocarArmamentoAgora indica que a troca de armamento está liberada antes do 1º andar
+     */
     public record ResultadoPreparacaoCiclo(
             UUID identificadorTentativaCiclo,
             int numeroCiclo,
@@ -285,11 +411,23 @@ public class CheckpointService {
             boolean podeTrocarArmamentoAgora) {
     }
 
+    /**
+     * Resultado devolvido após a troca de armamento de uma run em preparação.
+     *
+     * @param identificadorTentativaCiclo UUID da run atualizada
+     * @param codigoArmamentoAtualizado código do novo armamento confirmado pelo banco
+     */
     public record ResultadoTrocaArmamentoCiclo(
             UUID identificadorTentativaCiclo,
             String codigoArmamentoAtualizado) {
     }
 
+    /**
+     * Resultado devolvido após o abandono de uma tentativa de ciclo.
+     *
+     * @param identificadorTentativaCiclo UUID da run encerrada
+     * @param statusFinalCiclo status final confirmado ({@code ABANDONED})
+     */
     public record ResultadoAbandonoCiclo(
             UUID identificadorTentativaCiclo,
             String statusFinalCiclo) {

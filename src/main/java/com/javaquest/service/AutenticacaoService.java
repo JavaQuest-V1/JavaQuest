@@ -16,7 +16,11 @@ import com.javaquest.repository.RepositorioPerfilEProgressoSupabase.RegistroTent
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-// autentica via JWT do Supabase Auth (Google OAuth) e sincroniza o perfil/sessao de estudo no banco
+/**
+ * Serviço responsável pela autenticação integrada ao Supabase Auth (Google OAuth 2.0),
+ * sincronização idempotente de perfil/progresso no primeiro acesso, abertura da sessão de estudo
+ * e encerramento seguro da sessão autenticada (RF-01, RF-02 e RF-05).
+ */
 @Service
 public class AutenticacaoService {
 
@@ -27,6 +31,16 @@ public class AutenticacaoService {
     private final RepositorioCatalogoBancoSupabase repositorioCatalogoBanco;
     private final RepositorioMetricasEstudoSupabase repositorioMetricasEstudo;
 
+    /**
+     * Inicializa o serviço de autenticação com os repositórios e serviços necessários.
+     *
+     * @param executorComandoBancoJogador executor transacional de comandos idempotentes no Supabase
+     * @param repositorioPerfilEProgresso repositório de perfil e progresso do jogador
+     * @param repositorioCatalogoBanco repositório de catálogos visuais 2D
+     * @param repositorioMetricasEstudo repositório de métricas e sessões de estudo
+     * @param metricasService serviço responsável pelo encerramento da sessão de estudo
+     * @param sessoesAutenticadas repositório de revogação de sessões JWT encerradas
+     */
     public AutenticacaoService(
             ExecutorComandoBancoJogador executorComandoBancoJogador,
             RepositorioPerfilEProgressoSupabase repositorioPerfilEProgresso,
@@ -41,7 +55,15 @@ public class AutenticacaoService {
         this.repositorioMetricasEstudo = Objects.requireNonNull(repositorioMetricasEstudo);
     }
 
-    // RF-01 e RF-02: cria perfil/progresso no primeiro acesso via command('register') ou carrega estado salvo
+    /**
+     * Sincroniza a conta Google autenticada com o banco Supabase via {@code command('register')},
+     * cria o perfil no primeiro acesso (ou recupera o estado salvo), abre a sessão de estudo
+     * e devolve os metadados consolidados para inicialização da interface (RF-01 e RF-02).
+     *
+     * @param usuarioAutenticado dados do jogador extraídos do JWT validado
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência para retentativas seguras
+     * @return resumo completo da sincronização de sessão do jogador
+     */
     public ResultadoSincronizacaoGoogle sincronizarSessaoComGoogle(
             UsuarioAutenticadoJwt usuarioAutenticado,
             UUID chaveIdempotenciaRequisicao) {
@@ -87,6 +109,12 @@ public class AutenticacaoService {
                         .orElseThrow(() -> new IllegalStateException("Metricas do perfil registrado indisponiveis.")));
     }
 
+    /**
+     * Encerra a sessão de estudo ativa e revoga o identificador da sessão JWT do jogador (RF-05).
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param identificadorSessaoEstudoAtiva UUID opcional da sessão de estudo aberta
+     */
     @Transactional
     public void encerrarSessaoJogador(
             UsuarioAutenticadoJwt usuarioAutenticado,
@@ -94,6 +122,14 @@ public class AutenticacaoService {
         encerrarSessaoJogador(usuarioAutenticado, identificadorSessaoEstudoAtiva, null);
     }
 
+    /**
+     * Encerra a sessão de estudo ativa registrando opcionalmente o intervalo final de estudo
+     * e revoga o identificador da sessão JWT no banco.
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param identificadorSessaoEstudoAtiva UUID opcional da sessão de estudo aberta
+     * @param intervaloFinal intervalo final opcional de tempo ativo antes do logout
+     */
     @Transactional
     public void encerrarSessaoJogador(UsuarioAutenticadoJwt usuarioAutenticado, UUID identificadorSessaoEstudoAtiva,
             MetricasService.DadosEventoTempoEstudo intervaloFinal) {
@@ -112,6 +148,22 @@ public class AutenticacaoService {
                 : sugestaoLimpa;
     }
 
+    /**
+     * Resultado consolidado retornado após a sincronização do login Google no backend.
+     *
+     * @param identificadorUnicoJogador UUID único do jogador
+     * @param emailContaGoogle e-mail da conta Google autenticada
+     * @param nomeCompletoContaGoogle nome completo vindo da conta Google
+     * @param urlFotoPerfilGoogle URL da foto de perfil do Google
+     * @param primeiroAcesso indica se o perfil foi recém-criado nesta sincronização
+     * @param onboardingPendente indica se o jogador ainda precisa concluir o onboarding
+     * @param apelidoSugerido apelido sugerido (primeiro nome no onboarding ou apelido já salvo)
+     * @param identificadorSessaoEstudoAtiva UUID da sessão de estudo aberta para cronometragem
+     * @param perfilComProgresso dados persistidos de perfil e maior ciclo desbloqueado
+     * @param aparenciaPadrao2D dados da aparência padrão 2D do herói
+     * @param tentativaAtiva tentativa de ciclo aberta atualmente, ou {@code null} se não houver
+     * @param metricas métricas consolidadas de desempenho e estudo do jogador
+     */
     public record ResultadoSincronizacaoGoogle(
             UUID identificadorUnicoJogador,
             String emailContaGoogle,

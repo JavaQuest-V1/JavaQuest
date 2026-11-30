@@ -9,16 +9,29 @@ import java.util.Random;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 
-// implementa o sorteio de codigo pra nn cair o msm desafio dps de derrota
+/**
+ * Serviço responsável pelo sorteio rogue-lite anti-memorização de variantes de desafio,
+ * priorizando variantes ainda inéditas para o jogador e impedindo repetição imediata da última vista (RF-21).
+ */
 @Service
 public class SorteadorVarianteDesafioService {
 
     private final Random geradorAleatorioPadrao;
 
+    /**
+     * Inicializa o sorteador utilizando {@link SecureRandom} como fonte padrão de aleatoriedade.
+     */
     public SorteadorVarianteDesafioService() {
         this.geradorAleatorioPadrao = new SecureRandom();
     }
 
+    /**
+     * Sorteia a próxima variante ativa de um andar utilizando o gerador aleatório padrão.
+     *
+     * @param variantesCadastradasDoAndar lista de variantes disponíveis para o andar
+     * @param historicoChavesVariantesVistasEmOrdemCronologica chaves de variantes já enfrentadas em ordem cronológica
+     * @return variante selecionada conforme regras anti-memorização
+     */
     public DefinicaoVarianteDesafioBlocos sortearProximaVarianteDoAndar(
             List<DefinicaoVarianteDesafioBlocos> variantesCadastradasDoAndar,
             List<String> historicoChavesVariantesVistasEmOrdemCronologica) {
@@ -28,6 +41,16 @@ public class SorteadorVarianteDesafioService {
                 this.geradorAleatorioPadrao);
     }
 
+    /**
+     * Sorteia a próxima variante ativa de um andar permitindo injeção de um {@link Random} customizado
+     * para testes determinísticos.
+     *
+     * @param variantesCadastradasDoAndar lista de variantes disponíveis para o andar
+     * @param historicoChavesVariantesVistasEmOrdemCronologica chaves de variantes já enfrentadas em ordem cronológica
+     * @param geradorAleatorioPersonalizado gerador aleatório opcional (usa o padrão quando {@code null})
+     * @return variante selecionada conforme regras anti-memorização
+     * @throws IllegalStateException caso não exista nenhuma variante ativa no andar
+     */
     public DefinicaoVarianteDesafioBlocos sortearProximaVarianteDoAndar(
             List<DefinicaoVarianteDesafioBlocos> variantesCadastradasDoAndar,
             List<String> historicoChavesVariantesVistasEmOrdemCronologica,

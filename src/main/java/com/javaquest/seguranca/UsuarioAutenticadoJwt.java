@@ -5,7 +5,18 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.security.oauth2.jwt.Jwt;
 
-// representa o jogador autenticado extraido do JWT emitido pelo Supabase Auth (stateless)
+/**
+ * Representa o jogador autenticado de forma stateless a partir das claims do token JWT
+ * emitido pelo Supabase Auth.
+ *
+ * @param identificadorUnicoJogador UUID único do jogador ({@code sub}) utilizado na autorização e RLS
+ * @param emailContaGoogle endereço de e-mail vinculado à conta Google autenticada
+ * @param nomeCompletoContaGoogle nome completo fornecido em {@code user_metadata}
+ * @param urlFotoPerfilGoogle URL da foto de perfil retornada pelo provedor Google
+ * @param provedorAutenticacao provedor validado a partir de {@code app_metadata.provider}
+ * @param instanteExpiracaoToken instante de expiração ({@code exp}) do token JWT
+ * @param identificadorSessaoAutenticada UUID da sessão ({@code session_id}) registrada no token
+ */
 public record UsuarioAutenticadoJwt(
         UUID identificadorUnicoJogador,
         String emailContaGoogle,
@@ -15,7 +26,13 @@ public record UsuarioAutenticadoJwt(
         Instant instanteExpiracaoToken,
         UUID identificadorSessaoAutenticada) {
 
-    // pega soh o sub (UUID) pra autorizacao e RLS; user_metadata serve soh pra sugerir nome/foto na tela
+    /**
+     * Extrai os dados de identidade do jogador a partir de um token {@link Jwt} já validado.
+     *
+     * @param tokenJwtValidado token JWT validado pelo {@code JwtDecoder}
+     * @return instância imutável de {@link UsuarioAutenticadoJwt}
+     * @throws IllegalArgumentException caso a claim {@code sub} ou {@code session_id} seja ausente ou inválida
+     */
     public static UsuarioAutenticadoJwt extrairDeTokenJwt(Jwt tokenJwtValidado) {
         String assuntoToken = tokenJwtValidado.getSubject();
         if (assuntoToken == null || assuntoToken.isBlank()) {
@@ -49,7 +66,11 @@ public record UsuarioAutenticadoJwt(
                 UUID.fromString(tokenJwtValidado.getClaimAsString("session_id")));
     }
 
-    // sugere o primeiro nome da conta Google no onboarding (RF-02)
+    /**
+     * Sugere o primeiro nome da conta Google para pré-preenchimento do apelido no onboarding (RF-02).
+     *
+     * @return primeiro nome do usuário ou string vazia quando indisponível
+     */
     public String sugerirPrimeiroNomeApelido() {
         if (nomeCompletoContaGoogle == null || nomeCompletoContaGoogle.isBlank()) {
             return "";

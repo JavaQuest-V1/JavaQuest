@@ -16,10 +16,26 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-// traduz excecoes de dominio, validacao e banco pra status HTTP padronizados sem vazar SQL pro front
+/**
+ * Tratador global de exceções REST que converte erros de validação, domínio, limite de taxa
+ * e persistência em respostas padronizadas {@link RespostaErroPadraoApi} sem expor detalhes internos de SQL.
+ */
 @RestControllerAdvice
 public class TratadorGlobalExcecoesApi {
 
+    /**
+     * Construtor padrão do tratador global de exceções REST.
+     */
+    public TratadorGlobalExcecoesApi() {
+    }
+
+    /**
+     * Trata violações de validação Bean Validation ({@code @Valid}) no corpo JSON da requisição.
+     *
+     * @param excecaoValidacao exceção contendo os erros de campos inválidos
+     * @param requisicaoHttp requisição HTTP que originou o erro
+     * @return resposta HTTP 400 com lista detalhada dos campos inválidos
+     */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<RespostaErroPadraoApi> tratarErroValidacaoCorpo(
             MethodArgumentNotValidException excecaoValidacao,
@@ -36,6 +52,13 @@ public class TratadorGlobalExcecoesApi {
                 detalhes);
     }
 
+    /**
+     * Trata erros de entrada malformada, argumentos ilegais ou incompatibilidade de tipo nos parâmetros.
+     *
+     * @param excecaoEntrada exceção capturada na validação ou desserialização da requisição
+     * @param requisicaoHttp requisição HTTP que originou o erro
+     * @return resposta HTTP 400 com código {@code REQUISICAO_INVALIDA}
+     */
     @ExceptionHandler({
         ConstraintViolationException.class,
         IllegalArgumentException.class,
@@ -56,6 +79,13 @@ public class TratadorGlobalExcecoesApi {
                 List.of());
     }
 
+    /**
+     * Trata excesso de requisições por minuto retornando HTTP 429 e cabeçalho {@code Retry-After}.
+     *
+     * @param excecaoLimite exceção de limite de taxa excedido
+     * @param requisicaoHttp requisição HTTP bloqueada
+     * @return resposta HTTP 429 com tempo sugerido de espera
+     */
     @ExceptionHandler(ExcecaoLimiteTaxaExcedido.class)
     public ResponseEntity<RespostaErroPadraoApi> tratarLimiteTaxaExcedido(
             ExcecaoLimiteTaxaExcedido excecaoLimite,
@@ -73,6 +103,13 @@ public class TratadorGlobalExcecoesApi {
                 .body(corpo);
     }
 
+    /**
+     * Trata conflitos de estado de negócio lançados pela camada de domínio ou serviço.
+     *
+     * @param excecaoEstado exceção de estado ilegal
+     * @param requisicaoHttp requisição HTTP que originou o conflito
+     * @return resposta HTTP 409 com código {@code CONFLITO_ESTADO_NEGOCIO}
+     */
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<RespostaErroPadraoApi> tratarConflitoEstado(
             IllegalStateException excecaoEstado,
@@ -85,7 +122,15 @@ public class TratadorGlobalExcecoesApi {
                 List.of());
     }
 
-    // interpreta erros controlados disparados pelas funcoes PL/pgSQL do Supabase sem vazar query interna
+    /**
+     * Interpreta exceções de acesso a dados provenientes das funções PL/pgSQL do Supabase,
+     * traduzindo violações conhecidas de regras de negócio para códigos HTTP 404 ou 409
+     * e aplicando fallback seguro HTTP 500 para falhas inesperadas.
+     *
+     * @param excecaoBanco exceção de acesso a dados capturada pelo Spring JDBC
+     * @param requisicaoHttp requisição HTTP que originou a falha
+     * @return resposta HTTP padronizada sem exposição de SQL interno
+     */
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<RespostaErroPadraoApi> tratarErroBancoDados(
             DataAccessException excecaoBanco,
@@ -144,6 +189,13 @@ public class TratadorGlobalExcecoesApi {
                 List.of());
     }
 
+    /**
+     * Trata quaisquer exceções inesperadas não capturadas por manipuladores mais específicos.
+     *
+     * @param excecaoGenerica exceção inesperada lançada durante o processamento
+     * @param requisicaoHttp requisição HTTP que originou o erro
+     * @return resposta HTTP 500 genérica e segura
+     */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<RespostaErroPadraoApi> tratarErroInesperado(
             Exception excecaoGenerica,

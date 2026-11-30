@@ -17,16 +17,29 @@ import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-// gerencia perfil, onboarding completo (RF-02 a RF-07) e catalogos 2D conectado direto ao Supabase
+/**
+ * Serviço de domínio responsável pelo perfil do jogador, conclusão do onboarding completo
+ * (RF-02 a RF-07), atualização de apelido e leitura dos catálogos visuais 2D no Supabase.
+ */
 @Service
 public class JogadorService {
 
+    /**
+     * Comprimento máximo permitido para o apelido do herói, alinhado à coluna {@code nickname} no banco.
+     */
     public static final int TAMANHO_MAXIMO_APELIDO = 30;
 
     private final ExecutorComandoBancoJogador executorComandoBancoJogador;
     private final RepositorioPerfilEProgressoSupabase repositorioPerfilEProgresso;
     private final RepositorioCatalogoBancoSupabase repositorioCatalogoBanco;
 
+    /**
+     * Inicializa o serviço de perfil e catálogos 2D do jogador.
+     *
+     * @param executorComandoBancoJogador executor transacional de comandos idempotentes
+     * @param repositorioPerfilEProgresso repositório de perfil e progresso do jogador
+     * @param repositorioCatalogoBanco repositório de aparência e armamentos 2D
+     */
     public JogadorService(
             ExecutorComandoBancoJogador executorComandoBancoJogador,
             RepositorioPerfilEProgressoSupabase repositorioPerfilEProgresso,
@@ -36,6 +49,14 @@ public class JogadorService {
         this.repositorioCatalogoBanco = Objects.requireNonNull(repositorioCatalogoBanco);
     }
 
+    /**
+     * Obtém o perfil completo do jogador autenticado, combinando claims Google, progresso salvo,
+     * aparência padrão 2D e lista de armamentos ativos.
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @return visão completa do perfil do jogador
+     * @throws IllegalStateException caso o perfil ainda não tenha sido inicializado via sincronização
+     */
     public PerfilCompletoJogador obterPerfilCompleto(UsuarioAutenticadoJwt usuarioAutenticado) {
         Objects.requireNonNull(usuarioAutenticado, "O usuario autenticado eh obrigatorio.");
         UUID identificadorJogador = usuarioAutenticado.identificadorUnicoJogador();
@@ -60,7 +81,15 @@ public class JogadorService {
                 armamentosAtivos);
     }
 
-    // conclui onboarding de uma vez via command('onboarding') garantindo os 4 campos obrigatorios no banco
+    /**
+     * Conclui o onboarding do jogador de forma atômica e idempotente via {@code command('onboarding')},
+     * validando apelido, nível de experiência, canal de aquisição e armamento inicial (RF-02 a RF-07).
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência
+     * @param dadosOnboarding dados preenchidos no wizard de onboarding
+     * @return perfil completo atualizado após conclusão do onboarding
+     */
     public PerfilCompletoJogador concluirOnboardingJogador(
             UsuarioAutenticadoJwt usuarioAutenticado,
             UUID chaveIdempotenciaRequisicao,
@@ -99,7 +128,13 @@ public class JogadorService {
         return obterPerfilCompleto(usuarioAutenticado);
     }
 
-    // permite editar o apelido dps do onboarding (RF-02 permite apelidos repetidos pq a PK eh UUID)
+    /**
+     * Atualiza o apelido do herói após o onboarding (RF-02 permite apelidos repetidos pois a chave é UUID).
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param novoApelidoInformado novo apelido informado pelo usuário
+     * @return perfil completo com o novo apelido persistido
+     */
     public PerfilCompletoJogador atualizarApelidoJogador(
             UsuarioAutenticadoJwt usuarioAutenticado,
             String novoApelidoInformado) {
@@ -116,10 +151,21 @@ public class JogadorService {
         return obterPerfilCompleto(usuarioAutenticado);
     }
 
+    /**
+     * Lista os armamentos 2D ativos cadastrados no catálogo.
+     *
+     * @return lista de armamentos ativos
+     */
     public List<RegistroArmamentoCatalogo2D> listarArmamentosAtivos() {
         return repositorioCatalogoBanco.listarArmamentosAtivos();
     }
 
+    /**
+     * Obtém a aparência padrão 2D do herói ({@code HERO_DEFAULT_2D}).
+     *
+     * @return registro da aparência padrão 2D
+     * @throws IllegalStateException caso {@code HERO_DEFAULT_2D} não esteja cadastrada no banco
+     */
     public RegistroAparenciaHeroi2D obterAparenciaPadraoHeroi() {
         return repositorioCatalogoBanco.buscarAparenciaPadraoHeroi()
                 .orElseThrow(() -> new IllegalStateException("Aparencia padrao HERO_DEFAULT_2D nao cadastrada."));
@@ -137,6 +183,14 @@ public class JogadorService {
         return apelidoLimpo;
     }
 
+    /**
+     * Dados de entrada obrigatórios para conclusão do fluxo de onboarding.
+     *
+     * @param apelidoHeroi apelido escolhido para o herói
+     * @param nivelExperiencia nível de experiência em programação Java
+     * @param canalAquisicao canal pelo qual o jogador descobriu a plataforma
+     * @param tipoArmamentoInicial armamento inicial selecionado
+     */
     public record DadosOnboardingJogador(
             String apelidoHeroi,
             NivelExperiencia nivelExperiencia,
@@ -144,6 +198,16 @@ public class JogadorService {
             TipoArmamentoHeroi tipoArmamentoInicial) {
     }
 
+    /**
+     * Visão completa do perfil do jogador para consumo pela API REST e frontend.
+     *
+     * @param emailContaGoogle e-mail vinculado à conta Google
+     * @param nomeCompletoContaGoogle nome completo da conta Google
+     * @param urlFotoPerfilGoogle URL da foto de perfil do Google
+     * @param perfilComProgresso dados de perfil e maior ciclo desbloqueado
+     * @param aparenciaPadrao2D dados da aparência padrão 2D do herói
+     * @param armamentosAtivos lista de armamentos 2D disponíveis no catálogo
+     */
     public record PerfilCompletoJogador(
             String emailContaGoogle,
             String nomeCompletoContaGoogle,

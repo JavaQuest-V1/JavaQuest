@@ -18,19 +18,42 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-// substitui a validacao de texto livre por validacao de montagem de blocos (RF-17 e RF-18)
+/**
+ * Serviço responsável pela validação das respostas montadas por blocos de código Java (RF-17 e RF-18),
+ * garantindo verificação anti-trapaça, classificação pedagógica de erros e execução isolada fora
+ * de transações do banco de dados (RNF-09).
+ */
 @Service
 public class ValidacaoJavaService {
 
+    /**
+     * Identificador de versão do motor de validação em blocos registrado nas submissões.
+     */
     public static final String VERSAO_ATUAL_VALIDADOR_BLOCOS = "blocos-v1.0";
 
     private final GeradorInstanciaDesafioBlocos geradorInstanciaDesafioBlocos;
 
+    /**
+     * Inicializa o serviço de validação com o gerador determinístico de instâncias de blocos.
+     *
+     * @param geradorInstanciaDesafioBlocos gerador utilizado para reconstruir o gabarito da tentativa
+     */
     public ValidacaoJavaService(GeradorInstanciaDesafioBlocos geradorInstanciaDesafioBlocos) {
         this.geradorInstanciaDesafioBlocos = Objects.requireNonNull(geradorInstanciaDesafioBlocos);
     }
 
-    // roda fora da transacao do banco pra nn travar pool de conexao qnd tiver mt gente jogando
+    /**
+     * Valida os blocos submetidos pelo jogador reconstruindo a instância determinística
+     * a partir do {@code attempt_id}, verificando lacunas vazias, reutilização indevida de blocos,
+     * blocos forjados e aderência ao gabarito. Em caso de falha técnica inesperada, retorna
+     * {@link ResultadoExecucaoSubmissao#ERRO_TECNICO} sem penalizar vidas.
+     *
+     * @param definicaoVarianteAtiva definição da variante ativa do andar
+     * @param identificadorTentativaAndar UUID da tentativa de andar usado como semente
+     * @param codigoArmamentoDaRun código do armamento fixado na run para resolver as ações de combate
+     * @param respostaEnviadaJogador blocos selecionados pelo jogador por lacuna
+     * @return resultado completo da validação incluindo código montado, ações do herói e feedback
+     */
     public ResultadoValidacaoBlocosJava validarSubmissaoEmBlocos(
             DefinicaoVarianteDesafioBlocos definicaoVarianteAtiva,
             UUID identificadorTentativaAndar,
@@ -161,6 +184,15 @@ public class ValidacaoJavaService {
         }
     }
 
+    /**
+     * Converte o resultado de uma validação em blocos para a entidade de domínio {@link SubmissaoCodigo}.
+     *
+     * @param identificadorTentativaAndar UUID da tentativa de andar
+     * @param identificadorDesafioNoBanco identificador numérico do desafio
+     * @param respostaEnviadaJogador blocos enviados pelo jogador
+     * @param resultadoValidacao resultado produzido pelo validador de blocos
+     * @return instância preenchida de {@link SubmissaoCodigo}
+     */
     public SubmissaoCodigo converterParaSubmissaoCodigo(
             UUID identificadorTentativaAndar,
             Long identificadorDesafioNoBanco,

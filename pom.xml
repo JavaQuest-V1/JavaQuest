@@ -11,8 +11,8 @@
 	<groupId>com.javaquest</groupId>
 	<artifactId>JavaQuest</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name/>
-	<description/>
+	<name>JavaQuest</name>
+	<description>Plataforma web gamificada para ensino de programação Java</description>
 	<url/>
 	<licenses>
 		<license/>
@@ -134,6 +134,20 @@
 						</configuration>
 					</execution>
 				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-javadoc-plugin</artifactId>
+				<version>3.11.2</version>
+				<configuration>
+					<encoding>UTF-8</encoding>
+					<charset>UTF-8</charset>
+					<docencoding>UTF-8</docencoding>
+					<locale>pt_BR</locale>
+					<windowtitle>JavaQuest API — Documentação JavaDoc</windowtitle>
+					<doctitle>JavaQuest Backend — Documentação JavaDoc</doctitle>
+					<failOnError>true</failOnError>
+				</configuration>
 			</plugin>
 		</plugins>
 	</build>

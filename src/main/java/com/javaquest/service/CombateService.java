@@ -24,10 +24,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
-// orquestra o inicio de andar com sorteio rogue-lite e a submissao em blocos plugado no Supabase
+/**
+ * Serviço central de combate na arena responsável pelo início de andares com sorteio rogue-lite,
+ * validação de submissões em blocos fora da transação JDBC e persistência atômica no Supabase
+ * (RF-13 a RF-21 e RNF-09).
+ */
 @Service
 public class CombateService {
 
+    /**
+     * Quantidade padrão de andares que compõem cada ciclo da torre.
+     */
     public static final int QUANTIDADE_ANDARES_POR_CICLO = 10;
 
     private final ProvedorCatalogoDesafiosBlocos provedorCatalogoDesafiosBlocos;
@@ -38,6 +45,17 @@ public class CombateService {
     private final RepositorioCatalogoBancoSupabase repositorioCatalogoBanco;
     private final RepositorioPerfilEProgressoSupabase repositorioPerfilEProgresso;
 
+    /**
+     * Inicializa o serviço completo de combate integrado ao banco Supabase.
+     *
+     * @param provedorCatalogoDesafiosBlocos provedor de variantes de desafios em blocos
+     * @param sorteadorVarianteDesafioService sorteador anti-memorização de variantes
+     * @param geradorInstanciaDesafioBlocos gerador determinístico de instâncias embaralhadas por tentativa
+     * @param validacaoJavaService validador de respostas em blocos Java
+     * @param executorComandoBancoJogador executor transacional de comandos idempotentes
+     * @param repositorioCatalogoBanco repositório de catálogos de inimigos e desafios
+     * @param repositorioPerfilEProgresso repositório de runs e tentativas do jogador
+     */
     @Autowired
     public CombateService(
             ProvedorCatalogoDesafiosBlocos provedorCatalogoDesafiosBlocos,
@@ -56,7 +74,14 @@ public class CombateService {
         this.repositorioPerfilEProgresso = repositorioPerfilEProgresso;
     }
 
-    // construtor reduzido pra testes unitarios puros do motor de blocos sem depender do banco
+    /**
+     * Construtor reduzido voltado a simulações puras e testes unitários do motor de blocos sem acesso ao banco.
+     *
+     * @param provedorCatalogoDesafiosBlocos provedor de variantes de desafios em blocos
+     * @param sorteadorVarianteDesafioService sorteador anti-memorização de variantes
+     * @param geradorInstanciaDesafioBlocos gerador determinístico de instâncias embaralhadas
+     * @param validacaoJavaService validador de respostas em blocos Java
+     */
     public CombateService(
             ProvedorCatalogoDesafiosBlocos provedorCatalogoDesafiosBlocos,
             SorteadorVarianteDesafioService sorteadorVarianteDesafioService,
@@ -74,7 +99,16 @@ public class CombateService {
 
     // === Fluxo completo integrado ao Supabase (command('start_floor') e command('submit')) ===
 
-    // RF-20 e RF-21: o banco sorteia a variante anti-memorizacao e o Java gera os blocos embaralhados pela semente attempt_id
+    /**
+     * Inicia o andar atual de uma run no Supabase via {@code command('start_floor')}, sorteando
+     * uma variante anti-memorização e gerando os blocos embaralhados de forma determinística
+     * pela semente {@code attempt_id} (RF-20 e RF-21).
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param chaveIdempotenciaRequisicao chave opcional de idempotência
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo aberta
+     * @return visão pública da abertura do andar contendo desafio embaralhado e inimigos
+     */
     public AberturaAndarArenaSupabase iniciarAndarNaRunSupabase(
             UsuarioAutenticadoJwt usuarioAutenticado,
             UUID chaveIdempotenciaRequisicao,
@@ -126,7 +160,16 @@ public class CombateService {
                 inimigosDoAndar);
     }
 
-    // valida os blocos FORA da transacao JDBC e depois commita atomicamente via command('submit')
+    /**
+     * Valida os blocos enviados pelo jogador fora da transação JDBC e registra atomicamente
+     * o resultado da submissão no Supabase via {@code command('submit')}.
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param chaveIdempotenciaRequisicao chave obrigatória e estável de idempotência
+     * @param identificadorTentativaAndar UUID da tentativa de andar ativa
+     * @param respostaBlocosJogador blocos escolhidos pelo jogador para cada lacuna
+     * @return resultado completo do turno na arena após confirmação do banco
+     */
     public ResultadoSubmissaoArenaSupabase submeterBlocosNaTentativaSupabase(
             UsuarioAutenticadoJwt usuarioAutenticado,
             UUID chaveIdempotenciaRequisicao,
@@ -136,6 +179,17 @@ public class CombateService {
                 identificadorTentativaAndar, respostaBlocosJogador, null);
     }
 
+    /**
+     * Valida os blocos enviados pelo jogador fora da transação JDBC e registra atomicamente
+     * a submissão no Supabase, podendo incluir o intervalo final de estudo na mesma operação.
+     *
+     * @param usuarioAutenticado jogador autenticado pelo token JWT
+     * @param chaveIdempotenciaRequisicao chave obrigatória e estável de idempotência
+     * @param identificadorTentativaAndar UUID da tentativa de andar ativa
+     * @param respostaBlocosJogador blocos escolhidos pelo jogador para cada lacuna
+     * @param intervaloFinal intervalo opcional de tempo ativo de estudo a consolidar junto ao turno
+     * @return resultado completo do turno na arena após confirmação do banco
+     */
     public ResultadoSubmissaoArenaSupabase submeterBlocosNaTentativaSupabase(
             UsuarioAutenticadoJwt usuarioAutenticado,
             UUID chaveIdempotenciaRequisicao,
@@ -241,7 +295,15 @@ public class CombateService {
 
     // === Metodos puros do motor de blocos (uteis pra simulacao e testes unitarios sem banco) ===
 
-    // sorteia uma variante diferente da anterior e monta os blocos embaralhados pro andar
+    /**
+     * Sorteia uma variante diferente da anterior para o andar informado e gera os blocos embaralhados
+     * sem depender de conexão com o banco (útil para simulações e testes unitários).
+     *
+     * @param numeroAndarNaTorre número do andar na torre (maior que zero)
+     * @param historicoChavesVariantesVistasNoAndar histórico cronológico de chaves já vistas neste andar
+     * @param identificadorTentativaAndar UUID opcional usado como semente determinística
+     * @return estrutura com variante sorteada, visão pública embaralhada e indicador de chefe
+     */
     public AberturaAndarBlocos iniciarAndarComSorteioBlocos(
             int numeroAndarNaTorre,
             List<String> historicoChavesVariantesVistasNoAndar,
@@ -269,7 +331,18 @@ public class CombateService {
                 ehAndarDeChefe(numeroAndarNaTorre));
     }
 
-    // processa os blocos enviados pelo jogador sem reiniciar automaticamente em caso de derrota
+    /**
+     * Avalia uma submissão de blocos em memória, calculando avanço de andar, desbloqueio de checkpoint,
+     * perda de vida e derrota sem reinício automático.
+     *
+     * @param definicaoVarianteAtiva definição completa da variante ativa no andar
+     * @param identificadorTentativaAndar UUID da tentativa de andar usado como semente
+     * @param codigoArmamentoDaRun código do armamento fixado para a tentativa de ciclo
+     * @param respostaBlocosJogador blocos enviados pelo jogador
+     * @param quantidadeVidasAtuaisNaRun quantidade de vidas antes do turno (deve ser positiva)
+     * @param maiorCicloJaDesbloqueado maior ciclo previamente desbloqueado pelo jogador
+     * @return resultado completo do turno processado em memória
+     */
     public ResultadoTurnoBlocos processarSubmissaoBlocos(
             DefinicaoVarianteDesafioBlocos definicaoVarianteAtiva,
             UUID identificadorTentativaAndar,
@@ -385,6 +458,12 @@ public class CombateService {
                 mensagemErro);
     }
 
+    /**
+     * Verifica se o número de andar corresponde a um confronto de chefe (múltiplos de 10).
+     *
+     * @param numeroAndarNaTorre número do andar na torre
+     * @return {@code true} se o andar for um andar de chefe
+     */
     public boolean ehAndarDeChefe(int numeroAndarNaTorre) {
         return numeroAndarNaTorre > 0 && numeroAndarNaTorre % QUANTIDADE_ANDARES_POR_CICLO == 0;
     }
@@ -397,6 +476,19 @@ public class CombateService {
         }
     }
 
+    /**
+     * Payload público de abertura de um andar na arena integrado ao Supabase.
+     *
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo
+     * @param identificadorTentativaAndar UUID da tentativa de andar criada ou recuperada
+     * @param numeroAndarNaTorre número do andar sorteado
+     * @param andarDeChefe indica se o andar é de chefe
+     * @param codigoArmamentoFixoDaRun código do armamento travado na run
+     * @param quantidadeVidasRestantes saldo atual de vidas na run
+     * @param quantidadeDicasRestantes saldo atual de dicas na run
+     * @param desafioPublicoEmbaralhado desafio público com blocos embaralhados sem gabarito
+     * @param inimigosDoAndar lista de inimigos presentes na arena deste andar
+     */
     public record AberturaAndarArenaSupabase(
             UUID identificadorTentativaCiclo,
             UUID identificadorTentativaAndar,
@@ -409,6 +501,31 @@ public class CombateService {
             List<RegistroInimigoAndar> inimigosDoAndar) {
     }
 
+    /**
+     * Resultado consolidado de uma submissão de blocos confirmada pelo Supabase.
+     *
+     * @param identificadorSubmissaoCriada UUID da submissão persistida
+     * @param identificadorTentativaAndar UUID da tentativa de andar avaliada
+     * @param identificadorTentativaCiclo UUID da tentativa de ciclo pai
+     * @param resultadoExecucao resultado da validação ({@code CORRETA}, {@code INCORRETA} ou {@code ERRO_TECNICO})
+     * @param categoriaErroDetectada categoria pedagógica do erro quando incorreta (ou {@code null})
+     * @param codigoJavaMontadoFinal código Java final montado com os blocos escolhidos
+     * @param acoesHeroiNaArena sequência de ações visuais executadas pelo herói na arena
+     * @param statusRunAtualizado status atualizado da tentativa de ciclo após o turno
+     * @param proximoAndarDaRun número do andar seguinte ou mantido na run
+     * @param quantidadeVidasRestantes vidas restantes após o turno
+     * @param quantidadeDicasRestantes dicas restantes após o turno
+     * @param maiorCicloDesbloqueado maior ciclo desbloqueado após o turno
+     * @param andarMaiorCheckpoint andar do maior checkpoint desbloqueado
+     * @param andarCheckpointDeReinicio andar de checkpoint para reinício do ciclo atual
+     * @param inimigoContraAtacou indica se o inimigo aplicou contra-ataque por resposta incorreta
+     * @param venceuChefeDoCiclo indica se o jogador derrotou o chefe do ciclo
+     * @param desbloqueouNovoCheckpoint indica se um novo checkpoint permanente foi liberado
+     * @param recursosRestauradosNoProximoCiclo indica se vidas e dicas serão restauradas no próximo ciclo
+     * @param tentativaCicloDerrotada indica se as vidas chegaram a zero encerrando a run
+     * @param dicaDisponivelParaSubmissao indica se há dica pedagógica elegível para esta submissão
+     * @param mensagemFeedback mensagem de retorno pedagógico para exibição ao jogador
+     */
     public record ResultadoSubmissaoArenaSupabase(
             UUID identificadorSubmissaoCriada,
             UUID identificadorTentativaAndar,
@@ -433,12 +550,36 @@ public class CombateService {
             String mensagemFeedback) {
     }
 
+    /**
+     * Resultado de abertura de andar em memória utilizado pelo motor puro de blocos.
+     *
+     * @param definicaoVarianteInterna definição interna completa da variante sorteada
+     * @param desafioPublicoParaArena visão pública embaralhada do desafio
+     * @param andarDeChefe indica se o andar corresponde a um chefe
+     */
     public record AberturaAndarBlocos(
             DefinicaoVarianteDesafioBlocos definicaoVarianteInterna,
             InstanciaDesafioBlocosPublica desafioPublicoParaArena,
             boolean andarDeChefe) {
     }
 
+    /**
+     * Resultado de turno processado em memória pelo motor puro de blocos.
+     *
+     * @param resultadoExecucao resultado da validação da submissão
+     * @param submissaoRegistrada objeto de submissão gerado para auditoria/testes
+     * @param acoesHeroiNaArena sequência de ações executadas pelo herói na arena
+     * @param categoriaErroDetectada categoria pedagógica de erro quando houver falha
+     * @param quantidadeVidasRestantes saldo de vidas após o turno
+     * @param proximoAndarDaRun próximo andar calculado
+     * @param maiorCicloDesbloqueado maior ciclo desbloqueado após o turno
+     * @param andarCheckpointReferencia andar de checkpoint de referência
+     * @param cicloConcluidoComVitoria indica vitória sobre o chefe e conclusão do ciclo
+     * @param novoCheckpointDesbloqueado indica desbloqueio inédito do próximo checkpoint
+     * @param recursosRestauradosNoProximoCiclo indica restauração de vidas e dicas para o próximo ciclo
+     * @param tentativaCicloDerrotada indica encerramento por falta de vidas
+     * @param mensagemFeedback mensagem pedagógica destinada ao jogador
+     */
     public record ResultadoTurnoBlocos(
             ResultadoExecucaoSubmissao resultadoExecucao,
             SubmissaoCodigo submissaoRegistrada,

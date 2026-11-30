@@ -17,11 +17,29 @@ import java.util.Random;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-// gera os valores aleatorios e embaralha os blocos usando o attempt_id como semente
+/**
+ * Serviço responsável por materializar uma variante de desafio em blocos sorteando
+ * parâmetros aleatórios e embaralhando os blocos de código de forma determinística
+ * a partir do identificador da tentativa ({@code attempt_id}).
+ */
 @Service
 public class GeradorInstanciaDesafioBlocos {
 
-    // msm attempt_id sempre gera a msm instancia (pro F5 nn quebrar o jogo), outro id gera tudo novo
+    /**
+     * Construtor padrão do gerador determinístico de instâncias de desafio.
+     */
+    public GeradorInstanciaDesafioBlocos() {
+    }
+
+    /**
+     * Gera a instância completa (visão pública e gabarito privado) de um desafio para uma tentativa de andar.
+     * O mesmo {@code identificadorTentativaAndar} sempre produz exatamente os mesmos parâmetros
+     * e a mesma ordem de blocos, garantindo consistência após recarregamentos de página.
+     *
+     * @param definicaoVariante definição estrutural da variante do desafio
+     * @param identificadorTentativaAndar UUID da tentativa de andar usado como semente determinística
+     * @return instância interna contendo tanto a visão pública da arena quanto o gabarito privado
+     */
     public InstanciaInternaDesafioBlocos gerarInstanciaParaTentativa(
             DefinicaoVarianteDesafioBlocos definicaoVariante,
             UUID identificadorTentativaAndar) {
@@ -147,6 +165,14 @@ public class GeradorInstanciaDesafioBlocos {
         return textoFinalResolvido;
     }
 
+    /**
+     * Representação interna de um bloco de código já resolvido com parâmetros sorteados e metadados de correção.
+     *
+     * @param codigoIdentificadorBloco código efêmero atribuído ao bloco nesta tentativa (ex.: {@code BLOCO_1})
+     * @param textoCodigoResolvido trecho de código Java com marcadores já substituídos
+     * @param blocoEhRespostaCorreta indica se o bloco faz parte da solução correta
+     * @param categoriaErroSeEscolhidoErrado categoria de erro associada caso este distrator seja escolhido
+     */
     public record BlocoResolvidoInterno(
             String codigoIdentificadorBloco,
             String textoCodigoResolvido,
@@ -154,13 +180,27 @@ public class GeradorInstanciaDesafioBlocos {
             CategoriaErro categoriaErroSeEscolhidoErrado) {
     }
 
+    /**
+     * Representação interna de uma lacuna obrigatória com suas respostas válidas já resolvidas.
+     *
+     * @param identificadorLacuna identificador da lacuna (ex.: {@code LACUNA_1})
+     * @param categoriaErroPadraoDaLacuna categoria de erro padrão quando a lacuna for preenchida incorretamente
+     * @param respostasValidasResolvidas lista de códigos aceitos para esta lacuna após resolução de parâmetros
+     */
     public record LacunaResolvidaInterna(
             String identificadorLacuna,
             CategoriaErro categoriaErroPadraoDaLacuna,
             List<String> respostasValidasResolvidas) {
     }
 
-    // guarda junto a visao publica e o gabarito privado pra validacao no back
+    /**
+     * Agregado interno que reúne a visão pública enviada ao frontend e o gabarito privado usado na validação.
+     *
+     * @param visaoPublicaParaArena visão sanitizada do desafio (sem gabarito) para exibição na arena
+     * @param mapaBlocosInternosPorCodigo mapa de blocos resolvidos indexados pelo código efêmero
+     * @param mapaGabaritoPorLacuna mapa de gabaritos resolvidos indexados pelo identificador da lacuna
+     * @param valoresParametrosSorteados valores concretos sorteados para os marcadores da variante
+     */
     public record InstanciaInternaDesafioBlocos(
             InstanciaDesafioBlocosPublica visaoPublicaParaArena,
             Map<String, BlocoResolvidoInterno> mapaBlocosInternosPorCodigo,

@@ -1,5 +1,10 @@
 HELP.md
 *.md
+!README.md
+!docs/**/*.md
+!frontend/API_CONTRATO.md
+!frontend/INTEGRACAO.md
+!frontend/PROXIMAS_ATUALIZACOES_BACKEND.md
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
